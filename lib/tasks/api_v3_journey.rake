@@ -135,10 +135,8 @@ namespace :api do
       sh "bundle exec rspec #{file_arg} --pattern #{file_arg} --tag #{tag_arg}"
     end
 
-    desc 'Run API v3 integration journey (strict by default)'
+    desc 'Run API v3 integration journey over HTTP without fallbacks'
     task :journey do
-      previous = ENV['API_JOURNEY_STRICT']
-      ENV['API_JOURNEY_STRICT'] = '1' if previous.nil?
       with_local_rabbit_defaults.call do
         assert_dependencies_ready.call
         run_targeted_spec.call(
@@ -146,8 +144,6 @@ namespace :api do
           tag: 'api_journey'
         )
       end
-    ensure
-      previous.nil? ? ENV.delete('API_JOURNEY_STRICT') : ENV['API_JOURNEY_STRICT'] = previous
     end
 
     desc 'Run API v3 login precheck (strict auth context)'
@@ -173,20 +169,8 @@ namespace :api do
     end
 
     namespace :journey do
-      desc 'Run API v3 integration journey in strict mode'
-      task :strict do
-        previous = ENV['API_JOURNEY_STRICT']
-        ENV['API_JOURNEY_STRICT'] = '1'
-        with_local_rabbit_defaults.call do
-          assert_dependencies_ready.call
-          run_targeted_spec.call(
-            file: 'spec/requests/app/controllers/api/v3/integration_journey_spec.rb',
-            tag: 'api_journey'
-          )
-        end
-      ensure
-        previous.nil? ? ENV.delete('API_JOURNEY_STRICT') : ENV['API_JOURNEY_STRICT'] = previous
-      end
+      desc 'Alias for the API v3 integration journey'
+      task strict: 'api:v3:journey'
     end
   end
 end

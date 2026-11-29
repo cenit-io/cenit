@@ -67,6 +67,15 @@ module Api
         delete path, params: params, headers: headers, as: :json
       end
 
+      def create_v3_resource!(path, params:, headers:, viewport: '{id name}')
+        post_json(path, params: params, headers: v3_digest_headers(
+          template_options: { viewport: viewport, include_id: true },
+          headers: headers
+        ))
+        expect_status_in(:ok, :created)
+        json_response.tap { |body| expect(body.fetch('id')).to be_present }
+      end
+
       def json_response
         JSON.parse(response.body.presence || '{}')
       end
