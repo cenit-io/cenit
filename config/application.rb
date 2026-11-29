@@ -69,7 +69,13 @@ module Cenit
 
       ::Setup::Configuration.check!
 
-      eager_load! unless Rails.env.test?
+      if Rails.env.test?
+        # These API models need to register before the built-in metadata is seeded.
+        Setup::LiquidTemplate
+        Setup::PlainWebhook
+      else
+        eager_load!
+      end
 
       setup_build_in_apps_types
 
