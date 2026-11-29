@@ -14,6 +14,6 @@ if [ "${SKIP_E2E_HOOKS:-0}" = "1" ]; then
   exit 0
 fi
 
-echo "husky(pre-push): running backend API v3 integration journey (strict default)"
+echo "husky(pre-push): running backend API v3 journeys"
 RABBITMQ_BIGWIG_TX_URL="${RABBITMQ_BIGWIG_TX_URL:-amqp://cenit_rabbit:cenit_rabbit@127.0.0.1:5672/cenit_rabbit_vhost}" \
 bundle exec rake api:v3:login api:v3:contact_flow api:v3:journey

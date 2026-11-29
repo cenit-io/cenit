@@ -49,7 +49,7 @@ Current test usage:
   - `bundle exec rspec spec/requests/app/controllers/api/v3/integration_journey_spec.rb --tag api_journey`
 - API journey (stable command):
   - `bundle exec rake api:v3:journey`
-- API journey (strict command, no fallbacks):
+- API journey (both commands use HTTP-only workflow writes and require a completed execution):
   - `bundle exec rake api:v3:journey:strict`
 - Full v3 integration:
   - `bundle exec rspec spec/requests/app/controllers/api/v3 --tag api_v3_integration`

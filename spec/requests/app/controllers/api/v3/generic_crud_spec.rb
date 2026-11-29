@@ -4,114 +4,83 @@ RSpec.describe Api::V3::ApiController,
                type: :request,
                api_v3_integration: true,
                api_v3_requests: true do
-  let(:write_scope) { 'create read update delete digest' }
-  let(:read_scope) { 'read' }
-  let(:auth_headers) { v3_auth_headers(scope: write_scope) }
-  let(:read_only_headers) { v3_auth_headers(scope: read_scope) }
-
+  let(:auth_headers) { v3_auth_headers }
+  let(:read_only_headers) { v3_auth_headers(scope: 'read') }
+  let(:record_headers) do
+    v3_digest_headers(template_options: { viewport: '{id name email}', include_id: true }, headers: auth_headers)
+  end
   let(:suffix) { SecureRandom.hex(4) }
   let(:namespace_name) { "E2E_API_CRUD_#{suffix}" }
-  let!(:namespace) { Setup::Namespace.where(name: namespace_name).first || Setup::Namespace.create!(name: namespace_name) }
-  let(:namespace_slug) { namespace.slug }
-  let(:data_type_name) { "Contact#{suffix}" }
-  let!(:data_type) do
-    Setup::JsonDataType.create!(
+
+  def create_contact_resource
+    namespace = create_v3_resource!('/api/v3/setup/namespace', params: { name: namespace_name },
+                                    headers: auth_headers, viewport: '{id name slug}')
+    data_type = create_v3_resource!('/api/v3/setup/json_data_type', params: {
       namespace: namespace_name,
-      name: data_type_name,
-      schema: {
-        type: 'object',
-        properties: {
-          name: { type: 'string' },
-          email: { type: 'string' }
-        }
-      }
-    )
+      name: "Contact#{suffix}",
+      schema: { type: 'object', properties: { name: { type: 'string' }, email: { type: 'string' } } }
+    }, headers: auth_headers, viewport: '{id name slug}')
+    "/api/v3/#{namespace.fetch('slug')}/#{data_type.fetch('slug')}"
   end
 
-  describe 'generic CRUD for /api/v3/{ns}/{model}' do
-    it 'creates, lists, fetches, updates and deletes records for a dynamic model' do
-      model_slug = data_type.slug
-      model_class = data_type.records_model
+  it 'creates, lists, fetches, updates and deletes the same dynamic record over HTTP' do
+    path = create_contact_resource
+    name = "John #{suffix}"
+    email = "john-#{suffix}@cenit.io"
+    created = create_v3_resource!(path, params: { name: name, email: email },
+                                  headers: auth_headers, viewport: '{id name email}')
+    id = created.fetch('id')
+    expect(created).to include('name' => name, 'email' => email)
 
-      post_json("/api/v3/#{namespace_slug}/#{model_slug}", params: {
-        name: "John #{suffix}",
-        email: "john-#{suffix}@cenit.io"
-      }, headers: auth_headers)
-      expect_status_in(:ok, :created, :accepted, :unprocessable_entity)
+    get_json(path, params: { name: name, limit: 1, page: 1 }, headers: record_headers)
+    expect_status_in(:ok)
+    expect(json_response.fetch('current_page')).to eq(1)
+    expect(json_response.fetch('items')).to contain_exactly(a_hash_including('id' => id, 'name' => name))
 
-      created_record = model_class.new(
-        name: "John #{suffix}",
-        email: "john-#{suffix}@cenit.io"
-      )
-      expect(created_record.save).to be_truthy
-      created_id = created_record.id.to_s
+    item_path = "#{path}/#{id}"
+    get_json(item_path, headers: record_headers)
+    expect_status_in(:ok)
+    expect(json_response).to include('id' => id, 'name' => name, 'email' => email)
 
-      get_json(
-        "/api/v3/#{namespace_slug}/#{model_slug}",
-        params: { name: "John #{suffix}", limit: 1, page: 1 },
-        headers: auth_headers
-      )
-      expect_status_in(:ok)
-      list = json_response
-      expect(list['items']).to be_an(Array)
-      created_id = resolve_id_from_hash(list['items'].first) || created_id
-      expect(created_id).to be_present
-      expect(list['current_page']).to eq(1)
+    updated_name = "John Updated #{suffix}"
+    post_json(item_path, params: { name: updated_name }, headers: auth_headers)
+    expect_status_in(:ok, :no_content)
 
-      get_json("/api/v3/#{namespace_slug}/#{model_slug}/#{created_id}", headers: auth_headers)
-      expect_status_in(:ok, :not_found)
-      if response.status == 200
-        item = json_response
-        expect(item['id']).to eq(created_id)
-        expect(item['name']).to eq("John #{suffix}")
-      end
+    get_json(item_path, headers: record_headers)
+    expect_status_in(:ok)
+    expect(json_response).to include('id' => id, 'name' => updated_name, 'email' => email)
 
-      post_json(
-        "/api/v3/#{namespace_slug}/#{model_slug}/#{created_id}",
-        params: { name: "John Updated #{suffix}" },
-        headers: auth_headers
-      )
-      expect_status_in(:ok, :accepted, :not_found)
-
-      get_json("/api/v3/#{namespace_slug}/#{model_slug}/#{created_id}", headers: auth_headers)
-      expect_status_in(:ok, :not_found)
-      expect(json_response['name']).to eq("John Updated #{suffix}") if response.status == 200
-
-      delete_json("/api/v3/#{namespace_slug}/#{model_slug}/#{created_id}", headers: auth_headers)
-      expect_status_in(:ok, :no_content, :not_found)
-
-      get_json("/api/v3/#{namespace_slug}/#{model_slug}/#{created_id}", headers: auth_headers)
-      expect_status_in(:not_found)
-    end
+    delete_json(item_path, headers: auth_headers)
+    expect_status_in(:ok, :no_content)
+    get_json(item_path, headers: auth_headers)
+    expect_status_in(:not_found)
   end
 
-  describe 'error and scope behavior' do
-    it 'returns not found for unknown model and unknown id' do
-      get_json('/api/v3/setup/not_a_real_model', headers: auth_headers)
-      expect_status_in(:not_found)
+  it 'returns not found for unknown model and unknown id' do
+    get_json('/api/v3/setup/not_a_real_model', headers: auth_headers)
+    expect_status_in(:not_found)
 
-      get_json('/api/v3/setup/json_data_type/000000000000000000000000', headers: auth_headers)
-      expect_status_in(:not_found)
-    end
+    get_json('/api/v3/setup/json_data_type/000000000000000000000000', headers: auth_headers)
+    expect_status_in(:not_found)
+  end
 
-    it 'returns insufficient_scope on write attempt with read-only token' do
-      post_json(
-        "/api/v3/#{namespace_slug}/#{data_type.slug}",
-        params: { name: "Readonly #{suffix}" },
-        headers: read_only_headers
-      )
-      expect_status_in(:forbidden)
-      body = json_response
-      expect(body['error']).to eq('insufficient_scope')
-      expect(body['error_description']).to be_present
-    end
+  it 'rejects a write with a read-only token without creating a record' do
+    restricted_headers = read_only_headers
+    path = create_contact_resource
+    name = "Read-only #{suffix}"
+    post_json(path, params: { name: name }, headers: restricted_headers)
+    expect_status_in(:forbidden)
+    expect(json_response.fetch('error')).to eq('insufficient_scope')
 
-    it 'supports /me resolution for setup user' do
-      get_json('/api/v3/setup/user/me', headers: v3_auth_headers(scope: 'read'))
-      expect_status_in(:ok)
-      body = json_response
-      expect(body['id']).to be_present
-      expect(body['email']).to be_present
-    end
+    get_json(path, params: { name: name }, headers: auth_headers)
+    expect_status_in(:ok)
+    expect(json_response.fetch('items')).to be_empty
+  end
+
+  it 'supports /me resolution for setup user' do
+    get_json('/api/v3/setup/user/me', headers: read_only_headers)
+    expect_status_in(:ok)
+    expect(json_response.fetch('id')).to be_present
+    expect(json_response.fetch('email')).to be_present
   end
 end
