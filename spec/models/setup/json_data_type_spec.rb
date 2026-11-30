@@ -56,6 +56,14 @@ describe Setup::JsonDataType do
     data_type_a.records_model.collection.indexes.collect { |index| index['key'].keys.first }
   end
 
+  it 'exposes record values to Liquid without invoking arbitrary record methods' do
+    record = data_type_b.records_model.new('name' => 'Cenit')
+    expect(record).not_to receive(:destroy)
+
+    template = Liquid::Template.parse('{{ record.name }}{{ record.destroy }}')
+    expect(template.render('record' => record)).to eq('Cenit')
+  end
+
   let :b_indexed_properties do
     data_type_b.records_model.collection.indexes.collect { |index| index['key'].keys.first }
   end

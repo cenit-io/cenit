@@ -1,5 +1,12 @@
 module Cenit
   class OauthScope
+    def self.current
+      RequestStore.store[:cenit_current_oauth_scope]
+    end
+
+    def self.current=(scope)
+      RequestStore.store[:cenit_current_oauth_scope] = scope
+    end
 
     AUTH_TOKEN = :auth
 

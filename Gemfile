@@ -82,7 +82,6 @@ gem 'cenit-multi_tenancy', git: 'https://github.com/cenit-io/cenit-multi_tenancy
 gem 'cenit-token', git: 'https://github.com/cenit-io/cenit-token.git'
 gem 'cenit-service', git: 'https://github.com/cenit-io/cenit-service.git'
 
-gem 'capataz', git: 'https://github.com/cenit-io/capataz.git'
 
 gem 'rkelly-remix'
 

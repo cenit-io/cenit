@@ -1695,36 +1695,6 @@ end
   end
 end
 
-::Script.class_eval do
-
-  def post_digest(request, _options = {})
-    hash = input = JSON.parse(request.body.read)
-    if input.is_a?(Array)
-      hash = parameters.map { |p, index| [p.name, input[index]] }
-    else
-      input = parameters.map { |p| hash[p.name] }
-    end
-    # TODO Validates input hash
-    execution = ::ScriptExecution.process(
-      script_id: id,
-      input: input,
-      skip_notification_level: true
-    )
-    if execution.is_a?(Setup::SystemNotification)
-      fail execution.message
-    end
-    {
-      json: execution.to_hash(include_id: true, include_blanks: false),
-      status: :accepted
-    }
-  rescue
-    {
-      json: { '$': [$!.message] },
-      status: :unprocessable_entity
-    }
-  end
-end
-
 ::User.class_eval do
   def get_digest_switch_sudo(_request, options = {})
     if has_role?(:super_admin)

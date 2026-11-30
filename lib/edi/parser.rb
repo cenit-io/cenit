@@ -378,7 +378,6 @@ module Edi
 
           if (sub_model = json['_type']) &&
             sub_model.is_a?(String) &&
-            (sub_model = sub_model.start_with?('self[') ? (json.send(:eval, sub_model) rescue nil) : sub_model) &&
             (data_type = data_type.find_data_type(sub_model)) &&
             (sub_model = data_type.records_model) &&
             !sub_model.eql?(model)
@@ -587,7 +586,6 @@ module Edi
 
         if (sub_model = json['_type']) &&
           sub_model.is_a?(String) &&
-          (sub_model = sub_model.start_with?('self[') ? (json.send(:eval, sub_model) rescue nil) : sub_model) &&
           (data_type = data_type.find_data_type(sub_model)) &&
           (sub_model = data_type.records_model) &&
           !sub_model.eql?(model)

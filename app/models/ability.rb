@@ -82,8 +82,7 @@ class Ability
     return true if action == :digest
     if action == :json_edit
       subject.is_a?(Mongoff::Record) && !subject.is_a?(Mongoff::GridFs::File)
-    elsif (action == :simple_cross && crossing_models.exclude?(subject.is_a?(Class) ? subject : subject.class)) ||
-      (subject == ScriptExecution && (user.nil? || !user.super_admin?))
+    elsif action == :simple_cross && crossing_models.exclude?(subject.is_a?(Class) ? subject : subject.class)
       false
     else
       super || deferred_abilities.any? { |ability| ability.can?(action, subject, *extra_args) }
@@ -245,8 +244,6 @@ class Ability
     cannot :access, [
       Setup::Configuration,
       ::Role,
-      ::Script,
-      ::ScriptExecution,
       Cenit::ActiveTenant,
       ::RabbitConsumer,
       Setup::DelayedMessage,
@@ -269,7 +266,6 @@ class Ability
           User,
           Account,
           Cenit::BasicToken,
-          Script,
           Setup::DelayedMessage,
           Setup::SystemReport,
           Setup::Operation,

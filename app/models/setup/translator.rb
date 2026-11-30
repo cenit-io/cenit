@@ -34,7 +34,11 @@ module Setup
     def run(options = {})
       execution_options = build_execution_options(options)
       before_execute(execution_options)
-      execution_options[:result] = execute(execution_options)
+      begin
+        execution_options[:result] = execute(execution_options)
+      ensure
+        data_type&.unregist_creation_listener(self)
+      end
       after_execute(execution_options)
       execution_options[:result]
     end
@@ -63,9 +67,6 @@ module Setup
     end
 
     def after_execute(options)
-      if (dt = data_type)
-        dt.unregist_creation_listener(self)
-      end
     end
 
     def before_create(record)

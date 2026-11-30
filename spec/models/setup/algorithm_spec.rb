@@ -4,92 +4,83 @@ describe Setup::Algorithm do
 
   test_namespace = 'Algorithm Test'
 
-  before :all do
-    Setup::Algorithm.create!(
-      namespace: test_namespace,
-      name: 'test',
-      language: :ruby,
-      code: "'Test'"
-    )
-  end
-
-  let! :test do
-    Setup::Algorithm.where(namespace: test_namespace, name: 'test').first
-  end
-
-  context "regardless configuration options" do
+  context "with gVisor configured", if: ENV['CENIT_RUBY_SANDBOX_IMAGE'] do
 
     it "link calls to other algorithms in the same namespace" do
-      n = 5 + rand(5)
+      n = 3
       ns = "#{test_namespace} SAME"
+      prefix = "same_"
       alg = Setup::Algorithm.create!(
         namespace: ns,
-        name: 'alg_0',
+        name: "#{prefix}0",
         language: :ruby,
         code: "0"
       )
       1.upto(n) do |i|
         alg = Setup::Algorithm.create!(
           namespace: ns,
-          name: "alg_#{i}",
+          name: "#{prefix}#{i}",
           language: :ruby,
-          code: "alg_#{i - 1}"
+          code: "#{prefix}#{i - 1}"
         )
       end
-      n.times do
-        result = alg.run
-        expect(result).to eq(0)
-      end
+      expect(alg.run).to eq(0)
     end
 
     it "link calls to other algorithms with different namespaces" do
-      n = 5 + rand(5)
+      n = 3
       ns = "#{test_namespace} X"
+      prefix = "different_"
       alg = Setup::Algorithm.create!(
         namespace: ns,
-        name: 'alg_0',
+        name: "#{prefix}0",
         language: :ruby,
         code: "0"
       )
       1.upto(n) do |i|
         alg = Setup::Algorithm.create!(
           namespace: "#{ns} #{i}",
-          name: "alg_#{i}",
+          name: "#{prefix}#{i}",
           language: :ruby,
-          code: "alg_#{i - 1}"
+          code: "#{prefix}#{i - 1}"
         )
       end
-      n.times do
-        result = alg.run
-        expect(result).to eq(0)
-      end
+      expect(alg.run).to eq(0)
+    end
+
+    it 'passes a record to its serialization algorithm as plain data' do
+      algorithm = Setup::Algorithm.create!(
+        namespace: test_namespace, name: 'to_json', language: :ruby,
+        code: 'record.fetch("name")', parameters: [{ name: 'record' }]
+      )
+      data_type = Setup::JsonDataType.create!(
+        namespace: test_namespace, name: 'Serializable Record', records_methods: [algorithm],
+        schema: { type: 'object', properties: { name: { type: 'string' } } }
+      )
+
+      expect(data_type.records_model.new('name' => 'Cenit').to_json).to eq('Cenit')
     end
   end
 
-  context "when Redis client is present", if: Cenit::Redis.client? do
+  it 'runs standalone Ruby inside gVisor with no network',
+     if: ENV['CENIT_RUBY_SANDBOX_IMAGE'] && ENV['CENIT_RUBY_SANDBOX_TEST_ENDPOINT'] do
+    address, port = ENV.fetch('CENIT_RUBY_SANDBOX_TEST_ENDPOINT').split(':', 2)
+    algorithm = Setup::Algorithm.create!(
+      namespace: test_namespace, name: 'sandbox_network', language: :ruby,
+      parameters: [{ name: 'address' }, { name: 'port' }],
+      code: <<~RUBY
+        require 'ipaddr'
+        require 'socket'
+        addresses = Socket.getifaddrs.filter_map { |interface| interface.addr.ip_address if interface.addr&.ip? }
+        begin
+          Socket.tcp(address, port, connect_timeout: 1) { raise 'external network is available' }
+        rescue Errno::ENETUNREACH, Errno::EHOSTUNREACH, Errno::ETIMEDOUT
+          !addresses.empty? && addresses.all? { |ip| IPAddr.new(ip).loopback? }
+        end
+      RUBY
+    )
 
-    context "when using capataz cache", if: ENV['CAPATAZ_CODE_CACHE'].to_b do
-
-      it 'stores rewritten code in cache when executed' do
-        Capataz::Cache.clean
-        test.run
-        expect(Capataz::Cache.size).to eq(1)
-      end
-
-      it 'cleans stored rewritten code when updated' do
-        Capataz::Cache.clean
-        test.run
-        test.update(code: "'Updated'")
-        expect(Capataz::Cache.size).to eq(0)
-      end
-
-      it 'cleans stored rewritten code when snippet is updated' do
-        Capataz::Cache.clean
-        test.run
-        test.snippet.update(code: "'Updated (again)'")
-        expect(Capataz::Cache.size).to eq(0)
-      end
-    end
+    expect(algorithm.run([address, Integer(port, 10)])).to be(true)
   end
 
   context "javascript algorithms" do

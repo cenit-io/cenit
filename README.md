@@ -109,6 +109,30 @@ scripts/compose-dev.sh up -d --wait --wait-timeout 300
 This builds both images from local source. Set `CENIT_UI_CONTEXT` if the UI
 checkout is not at `../ui`.
 
+#### RabbitMQ worker with gVisor
+
+Run the dedicated worker on a trusted Linux host with Docker and
+[`runsc`](https://gvisor.dev/docs/user_guide/quick_start/docker/) registered.
+It checks the runtime and sandbox image before subscribing to RabbitMQ.
+To route Compose develop jobs to this worker, start the API with
+`CENIT_EXTERNAL_RABBIT_WORKER=1`. Unicorn keeps the scheduler and publishers
+active and leaves consumption to the external process.
+
+For a worker on the same host as Compose, use the same MongoDB database and
+RabbitMQ virtual host as the API. The following example uses the local Compose
+credentials.
+
+```bash
+docker build -t cenit-isolated-ruby:develop isolated-ruby
+CENIT_EXTERNAL_RABBIT_WORKER=1 scripts/compose-dev.sh up -d --wait mongo_server redis rabbitmq server
+RAILS_ENV=production MONGODB_URI=mongodb://127.0.0.1:27017/cenit REDIS_HOST=127.0.0.1 \
+  RABBITMQ_BIGWIG_TX_URL=amqp://cenit_rabbit:cenit_rabbit@127.0.0.1/cenit_rabbit_vhost \
+  CENIT_RUBY_SANDBOX_IMAGE=cenit-isolated-ruby:develop bundle exec ruby bin/cenit-worker
+```
+
+Configure `CENIT_RUBY_SANDBOX_ALGORITHMS` on the worker for flows that call
+saved algorithms. See [the Ruby runner guide](isolated-ruby/README.md).
+
 #### Fast UI development mode (live reload)
 
 Use this when iterating on UI code to avoid rebuilding the nginx UI image:
