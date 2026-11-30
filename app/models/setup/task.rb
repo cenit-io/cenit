@@ -89,7 +89,6 @@ module Setup
     def _type_enum
       classes = Setup::Task.class_hierarchy
       classes.delete(Setup::Task)
-      classes.delete(::ScriptExecution)
       classes.collect(&:to_s)
     end
 

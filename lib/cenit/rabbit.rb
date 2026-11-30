@@ -57,7 +57,8 @@ module Cenit
                 token = TaskToken.create(
                   data: message.to_json,
                   task: task,
-                  user: Cenit::MultiTenancy.user_model.current
+                  user: Cenit::MultiTenancy.user_model.current,
+                  execution_oauth_scope: Cenit::OauthScope.current&.to_s || 'read'
                 )
                 message = token.token
                 delayed =
@@ -108,7 +109,10 @@ module Cenit
               message = JSON.parse(token.data).with_indifferent_access if token.data
               rabbit_consumer = task = nil
               tenant.switch do
-                unless (Cenit::MultiTenancy.user_model.current = token.user)
+                previous_scope = Cenit::OauthScope.current
+                actor = token.user
+                Cenit::OauthScope.current = Cenit::OauthScope.new(actor && token.execution_oauth_scope)
+                unless (Cenit::MultiTenancy.user_model.current = actor)
                   if tenant
                     Cenit::MultiTenancy.user_model.current = tenant.owner
                     Setup::SystemReport.create(message: "No token user, using tenant #{tenant.label} owner (task ##{token.task_id})", type: :warning)
@@ -148,6 +152,8 @@ module Cenit
                   end
                   enqueue(message)
                 end
+              ensure
+                Cenit::OauthScope.current = previous_scope
               end
             else
               Setup::SystemReport.create(message: "Can not determine tenant for message: #{message} (token #{message_token})")

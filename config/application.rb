@@ -91,8 +91,6 @@ module Cenit
         puts 'DELETING CANCELLED Consumers'
         RabbitConsumer.where(alive: false).delete_all
 
-        Capataz::Cache.clean
-
       end
 
       Setup::CenitDataType.init!

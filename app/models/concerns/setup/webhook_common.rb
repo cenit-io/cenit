@@ -607,7 +607,7 @@ module Setup
         if requester_response?
           @response[property]
         else
-          @response.instance_eval(property.to_s)
+          @response.public_send(property)
         end
       end
 

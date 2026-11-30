@@ -1,11 +1,4 @@
 GIT
-  remote: https://github.com/cenit-io/capataz.git
-  revision: 75dc0c0c8e7fc238f9f153d11cfba6d956197ea7
-  specs:
-    capataz (0.0.1)
-      parser
-
-GIT
   remote: https://github.com/cenit-io/cenit-admin.git
   revision: f295d47fdd04b7e93e32a4a4cc526345a2163c2b
   specs:
@@ -665,7 +658,6 @@ DEPENDENCIES
   builder
   bunny (~> 2.6)
   cancan
-  capataz!
   captcha
   carrierwave-mongoid
   cenit-admin!

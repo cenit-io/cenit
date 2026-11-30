@@ -144,12 +144,8 @@ Administration:
     - label 'Tenants'
    Role:
     - weight 810
-   Script:
-    - weight 830
   Cenit::ApplicationId:
     - weight 830
-   ScriptExecution:
-    - weight 840
    TourTrack:
     - weight 841
   Setup::Category:

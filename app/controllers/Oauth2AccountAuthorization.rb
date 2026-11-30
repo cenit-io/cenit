@@ -44,6 +44,7 @@ module Oauth2AccountAuthorization
       end
       if User.current && Account.current
         @ability = Ability.new(User.current)
+        Cenit::OauthScope.current = @oauth_scope || Cenit::OauthScope.new
         true
       else
         unless error_description

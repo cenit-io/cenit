@@ -9,7 +9,8 @@ class CenitFlowExecutionSmokeRunner
     @user_email = ENV.fetch('CENIT_E2E_EMAIL', 'support@cenit.io')
     @namespace = ENV.fetch('CENIT_E2E_FLOW_NAMESPACE', 'E2E_FLOW_EXECUTION')
     @data_type_name = ENV.fetch('CENIT_E2E_FLOW_DATATYPE_NAME', 'Contact')
-    @translator_name = ENV.fetch('CENIT_E2E_FLOW_TRANSLATOR_NAME', 'ContactNameUpdater')
+    @target_data_type_name = "#{@data_type_name} Result"
+    @translator_name = ENV.fetch('CENIT_E2E_FLOW_TRANSLATOR_NAME', 'ContactNameConverter')
     @flow_name = ENV.fetch('CENIT_E2E_FLOW_NAME', 'ContactNameFlow')
     @record_name = ENV.fetch('CENIT_E2E_FLOW_RECORD_NAME', 'John Flow E2E')
     @name_suffix = ENV.fetch('CENIT_E2E_FLOW_SUFFIX', "FLOW-#{@stamp}")
@@ -83,7 +84,8 @@ class CenitFlowExecutionSmokeRunner
 
   def pre_clean!
     destroy_scoped_records!(Setup::Flow, @flow_name)
-    destroy_scoped_records!(Setup::RubyUpdater, @translator_name)
+    destroy_scoped_records!(Setup::RubyConverter, @translator_name)
+    destroy_scoped_records!(Setup::JsonDataType, @target_data_type_name)
     destroy_scoped_records!(Setup::JsonDataType, @data_type_name)
   end
 
@@ -97,19 +99,22 @@ class CenitFlowExecutionSmokeRunner
       'required' => ['name']
     }
     save_or_fail!(@data_type, "data type #{@namespace} | #{@data_type_name}")
+    @target_data_type = Setup::JsonDataType.new(namespace: @namespace, name: @target_data_type_name)
+    @target_data_type.schema = @data_type.schema
+    save_or_fail!(@target_data_type, "data type #{@namespace} | #{@target_data_type_name}")
 
     @record = @data_type.create_from_json!({ 'name' => @record_name })
 
-    updater_code = <<~RUBY
-      target.name = [target.name, #{@name_suffix.inspect}].join(" | ")
-      target
+    converter_code = <<~RUBY
+      { 'name' => [source.fetch('name'), #{@name_suffix.inspect}].join(" | ") }
     RUBY
 
-    @translator = Setup::RubyUpdater.new(
+    @translator = Setup::RubyConverter.new(
       namespace: @namespace,
       name: @translator_name,
-      target_data_type: @data_type,
-      code: updater_code
+      source_data_type: @data_type,
+      target_data_type: @target_data_type,
+      code: converter_code
     )
     save_or_fail!(@translator, "translator #{@namespace} | #{@translator_name}")
 
@@ -122,6 +127,7 @@ class CenitFlowExecutionSmokeRunner
     save_or_fail!(@flow, "flow #{@namespace} | #{@flow_name}")
 
     @summary[:data_type_id] = @data_type.id.to_s
+    @summary[:target_data_type_id] = @target_data_type.id.to_s
     @summary[:record_id] = @record.id.to_s
     @summary[:translator_id] = @translator.id.to_s
     @summary[:flow_id] = @flow.id.to_s
@@ -187,14 +193,11 @@ class CenitFlowExecutionSmokeRunner
   end
 
   def verify_record!
-    updated_record = @data_type.where(id: @record.id).first
-    raise "Record with ID #{@record.id} was not found after flow execution" unless updated_record
-
     expected_name = [@record_name, @name_suffix].join(' | ')
-    actual_name = record_name_of(updated_record)
-    raise "Record name mismatch. Expected '#{expected_name}', got '#{actual_name}'" unless actual_name == expected_name
+    converted_record = @target_data_type.where(name: expected_name).first
+    raise "Destination record '#{expected_name}' was not found after flow execution" unless converted_record
 
-    @summary[:record_name_after_flow] = actual_name
+    @summary[:record_name_after_flow] = record_name_of(converted_record)
   end
 
   def cleanup_resources!
@@ -208,12 +211,14 @@ class CenitFlowExecutionSmokeRunner
     end
 
     destroy_scoped_records!(Setup::Flow, @flow_name)
-    destroy_scoped_records!(Setup::RubyUpdater, @translator_name)
+    destroy_scoped_records!(Setup::RubyConverter, @translator_name)
+    destroy_scoped_records!(Setup::JsonDataType, @target_data_type_name)
     destroy_scoped_records!(Setup::JsonDataType, @data_type_name)
 
     leftovers = []
     leftovers << 'flow' if Setup::Flow.where(namespace: @namespace, name: @flow_name).exists?
-    leftovers << 'translator' if Setup::RubyUpdater.where(namespace: @namespace, name: @translator_name).exists?
+    leftovers << 'translator' if Setup::RubyConverter.where(namespace: @namespace, name: @translator_name).exists?
+    leftovers << 'target data type' if Setup::JsonDataType.where(namespace: @namespace, name: @target_data_type_name).exists?
     leftovers << 'data_type' if Setup::JsonDataType.where(namespace: @namespace, name: @data_type_name).exists?
     raise "Cleanup failed, leftover resources: #{leftovers.join(', ')}" unless leftovers.empty?
   end

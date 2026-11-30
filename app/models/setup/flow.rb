@@ -247,13 +247,13 @@ module Setup
                               execution_graph: execution_graph,
                               auto_retry: auto_retry)
       if (data_type = message.delete(:data_type)).is_a?(Setup::DataType)
-        message[:data_type_id] = data_type.capataz_slave.id.to_s # TODO Remove capataz_slave when fixing capataz rewriter for Hash call arguments
+        message[:data_type_id] = data_type.id.to_s
       end
       if (authorization = message.delete(:authorization)).is_a?(Setup::Authorization)
-        message[:authorization_id] = authorization.capataz_slave.id.to_s # TODO Remove capataz_slave when fixing capataz rewriter for Hash call arguments
+        message[:authorization_id] = authorization.id.to_s
       end
       if (connection = message.delete(:connection)).is_a?(Setup::Connection)
-        message[:connection_id] = connection.capataz_slave.id.to_s # TODO Remove capataz_slave when fixing capataz rewriter for Hash call arguments
+        message[:connection_id] = connection.id.to_s
       end
       result = Setup::FlowExecution.process(message, &block)
       save if changed?

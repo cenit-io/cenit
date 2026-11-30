@@ -387,7 +387,7 @@ module Edi
         case property_schema['type']
           when 'array'
             referenced_items = can_be_referenced && property_schema['referenced'] && !property_schema['export_embedded']
-            if (value = record.send(property_name)) && !value.try(:null?)
+            if (value = hash_property(record, property_name, options)) && !value.try(:null?)
               next if max_entries && value.size > max_entries
               sub_max_entries = max_entries && (max_entries - value.size)
               sub_max_entries = 1 unless sub_max_entries.nil? || sub_max_entries.positive?
@@ -410,7 +410,7 @@ module Edi
             do_store(json, name, new_value, options, property_schema, key_properties.include?(property_name))
             max_entries = sub_max_entries
           when 'object'
-            sub_record = record.send(property_name)
+            sub_record = hash_property(record, property_name, options)
             next if inspecting && (scope = options[:inspect_scope]) && !scope.include?(sub_record)
             value = record_to_hash(
               sub_record,
@@ -424,7 +424,7 @@ module Edi
             max_entries -= entries if max_entries
           else
             begin
-              if (value = record.send(property_name)).nil?
+              if (value = hash_property(record, property_name, options)).nil?
                 value = (protected ? nil : record[property_name])
               end
             rescue
@@ -456,6 +456,10 @@ module Edi
         end
         json
       end
+    end
+
+    def hash_property(record, name, options)
+      options[:plain_properties] && record.is_a?(Mongoff::Record) ? record[name] : record.send(name)
     end
 
     def do_store(json, key, value, options, schema = {}, store_anyway = false)
