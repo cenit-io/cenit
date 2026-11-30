@@ -71,6 +71,10 @@ class SandboxCenit
     DataType.new(name, @lookup)
   end
 
+  def file_type(name)
+    FileType.new(name, @lookup)
+  end
+
   class DataType
     def initialize(name, lookup)
       @name = name
@@ -79,6 +83,17 @@ class SandboxCenit
 
     def find_by(field, value)
       @lookup.call(data_type: @name, field: field, value: value)
+    end
+  end
+
+  class FileType
+    def initialize(name, lookup)
+      @name = name
+      @lookup = lookup
+    end
+
+    def read_text(id)
+      @lookup.call(file_type: @name, id: id)
     end
   end
 end
