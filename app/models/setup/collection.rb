@@ -19,7 +19,7 @@ module Setup
     class << self
 
       def origins
-        [:default, :owner, :shared]
+        ([:default] + Setup::CrossSharedCollection.origins).uniq
       end
     end
   end

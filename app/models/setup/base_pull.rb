@@ -20,7 +20,7 @@ module Setup
     def run(message)
       clear_hashes
       if pull_request_hash.present?
-        pulled_request_hash = self.class.pull(source_collection_data, pull_request_hash)
+        pulled_request_hash = apply_pull_request(pull_request_hash, message)
         self.remove_pull_request = true
         {
           fixed_errors: :warning,
@@ -35,7 +35,7 @@ module Setup
         self.remove_pulled_request = true
         msg_pull_request = message.dup
         msg_pull_request[:updated_records_ids] = true
-        pull_request_hash = self.class.pull_request(source_collection_data, msg_pull_request)
+        pull_request_hash = prepare_pull_request(msg_pull_request)
         store pull_request_hash.to_json, on: pull_request
         if message[:skip_pull_review].to_b
           notify(message: 'Skipping pull review', type: :warning)
@@ -49,6 +49,14 @@ module Setup
     end
 
     protected
+
+    def prepare_pull_request(options)
+      self.class.pull_request(source_collection_data, options)
+    end
+
+    def apply_pull_request(review, _message)
+      self.class.pull(source_collection_data, review)
+    end
 
     def clear_hashes
       @pull_request_hash = @pulled_request_hash = nil
@@ -120,7 +128,11 @@ module Setup
                   record = Cenit::Utility.find_record(criteria, relation.klass)
                 end
                 if record
-                  record_hash = record.share_hash
+                  share_options = {}
+                  if options[:include_shared_ids]
+                    share_options[:include_id] = ->(r) { r.is_a?(Setup::CrossOriginShared) && r.shared? }
+                  end
+                  record_hash = record.share_hash(share_options)
                   record_hash = Cenit::Utility.stringfy(record_hash)
                   if item['_type']
                     record_hash['_type'] = record.class.to_s unless record_hash['_type']

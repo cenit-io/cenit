@@ -21,7 +21,7 @@ used it. The published v2 spec is a reference for older releases.
 | GET `/:ns/:model/:id` | Retained for records; file gap F3 | v3 record read returns JSON. v2 could stream bytes for file records. v3 offers a separate file-data-type download workflow. |
 | POST `/:ns/:model/:id` | Retained with payload changes | v3 uses its model parser and scope checks; do not depend on the v2 envelope or update response. |
 | DELETE `/:ns/:model/:id` | Retained with response changes | v3 has model delete; validate status/body before migrating a client that checks the v2 response literal. |
-| POST `/:ns/:model/:id/pull` | Remote catalog deliberately retired | Local JSON export/import and review are the replacement for portable integrations, not remote catalog install. The v3 collection portability request spec covers the round-trip between tenants. |
+| POST `/:ns/:model/:id/pull` | v3 catalog pull | Shared Collections is available under `POST /api/v3/setup/cross_shared_collection/:id/digest/pull` with a separate task review. Local JSON export/import is still supported. API v2 itself is not restored. |
 | POST `/:ns/:model/:id/run` | Retained for algorithms | POST `/setup/algorithm/:id/digest`. Existing Slim request coverage verifies scoped access and completed execution; v3 returns a bounded execution/task receipt, not the v2 task body. |
 | GET `/:ns/:model/:id/retry` | Route exists; behavior follow-up F4 | UI calls GET `/setup/task/:id/digest/retry`. No claim of parity for v2's retryable states or response. |
 | GET `/:ns/:model/:id/authorize` | Browser flow retained; gap F5 | The UI uses the tenant-aware `/authorization/:tenant_id/:id/authorize` route, which authenticates a browser session and redirects. It is not v2's JSON `authorize_url` contract. |

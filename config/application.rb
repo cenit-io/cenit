@@ -73,6 +73,7 @@ module Cenit
         # These API models need to register before the built-in metadata is seeded.
         Setup::LiquidTemplate
         Setup::PlainWebhook
+        Setup::SharedCollectionPull
       else
         eager_load!
       end

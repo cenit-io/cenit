@@ -236,6 +236,24 @@ module Api::V3
       render json: { error: error.message }, status: :bad_request
     end
 
+    def authorize_collection_members(collection)
+      authorize_action(action: :read, item: collection, klass: Setup::Collection) &&
+        Setup::Collection::COLLECTING_PROPERTIES.all? do |property|
+          collection.public_send(property).all? do |record|
+            authorize_action(action: :read, item: record, klass: record.class)
+          end
+        end
+    end
+
+    def render_collection_execution(execution)
+      if execution.is_a?(Setup::Execution)
+        render json: execution.digest_receipt, status: :accepted
+      else
+        render json: { error: execution.try(:message) || 'Collection task could not be queued' },
+               status: :unprocessable_entity
+      end
+    end
+
     def digest
       request.body&.rewind
       options =
@@ -1015,6 +1033,9 @@ module Setup
         model < CrossOrigin::Document ||
         model == Collection
       )
+      if model == Setup::CrossSharedCollection && !User.super_access?
+        return { json: { error: 'forbidden' }, status: :forbidden }
+      end
       options = JSON.parse(request.body.read)
       execution = Setup::Crossing.process(
         data_type_id: id,
@@ -1341,14 +1362,43 @@ module Setup
   Collection.class_eval do
 
     def handle_get_digest_export(controller)
-      return unless controller.authorize_action(action: :read, item: self, klass: Setup::Collection)
-
-      Setup::Collection::COLLECTING_PROPERTIES.each do |property|
-        public_send(property).each do |record|
-          return unless controller.authorize_action(action: :read, item: record, klass: record.class)
-        end
-      end
+      return unless controller.authorize_collection_members(self)
       controller.render json: collecting_data.merge(name: name, title: title, readme: readme)
+    end
+
+    def handle_post_digest_share(controller)
+      return unless controller.authorize_action(action: :update, item: self) &&
+                    controller.authorize_collection_members(self)
+
+      data = JSON.parse(controller.request.raw_post)
+      unless data.is_a?(Hash) && %w(name summary).all? { |key| data[key].is_a?(String) && data[key].present? }
+        raise ArgumentError, 'A package name and summary are required'
+      end
+      metadata = data.slice('name', 'title', 'summary', 'readme', 'shared_version', 'pull_parameters', 'dependencies')
+      controller.render_collection_execution(CollectionSharing.process(collection_id: id, data: metadata.to_json))
+    rescue JSON::ParserError, ArgumentError => error
+      controller.render json: { error: error.message }, status: :bad_request
+    end
+
+    def handle_post_digest_push(controller)
+      return unless controller.authorize_action(action: :update, item: self) &&
+                    controller.authorize_collection_members(self)
+
+      data = JSON.parse(controller.request.raw_post)
+      if data.is_a?(Hash)
+        reference = data['shared_collection']
+        package_id = data['shared_collection_id'] || (reference['id'] if reference.is_a?(Hash))
+      end
+      package = CrossSharedCollection.where(id: package_id).first if package_id.is_a?(String)
+      unless package
+        return controller.render json: { status: 'item not found' }, status: :not_found
+      end
+      return unless controller.authorize_action(action: :read, item: package, klass: CrossSharedCollection) &&
+                    controller.authorize_action(action: :update, item: package, klass: CrossSharedCollection)
+
+      controller.render_collection_execution(Push.process(source_collection_id: id, shared_collection_id: package.id))
+    rescue JSON::ParserError, ArgumentError => error
+      controller.render json: { error: error.message }, status: :bad_request
     end
 
     def delete_digest_shred(_request, _options = {})
@@ -1370,6 +1420,44 @@ module Setup
       }
     end
 
+  end
+
+  CrossSharedCollection.class_eval do
+    def handle_post_digest_pull(controller)
+      return unless controller.authorize_action(action: :read, item: self) &&
+                    controller.authorize_action(action: :create, klass: Collection)
+
+      data = JSON.parse(controller.request.raw_post)
+      raise ArgumentError, 'Expected an object with pull parameters' unless data.is_a?(Hash)
+      parameters = data.fetch('pull_parameters', {})
+      raise ArgumentError, 'Pull parameters must be an object' unless parameters.is_a?(Hash)
+      each_pull_parameter do |parameter|
+        if parameter.required? && [nil, '', []].include?(parameters[parameter.id.to_s])
+          raise ArgumentError, "Missing required parameter: #{parameter.label}"
+        end
+      end
+      controller.render_collection_execution(pull(pull_parameters: parameters))
+    rescue JSON::ParserError, ArgumentError => error
+      controller.render json: { error: error.message }, status: :bad_request
+    end
+
+    def handle_post_digest_reinstall(controller)
+      return unless controller.authorize_action(action: :update, item: self)
+
+      controller.render_collection_execution(SharedCollectionReinstall.process(shared_collection_id: id))
+    end
+  end
+
+  SharedCollectionPull.class_eval do
+    def handle_post_digest_pull(controller)
+      return unless controller.authorize_action(action: :read, item: self) &&
+                    controller.authorize_action(action: :create, klass: Collection)
+
+      unless status == :paused && pull_request.present? && pulled_request.blank?
+        return controller.render json: { error: 'No pending pull review' }, status: :conflict
+      end
+      controller.render_collection_execution(self.retry)
+    end
   end
 
   Task.class_eval do

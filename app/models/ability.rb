@@ -13,6 +13,10 @@ class Ability
     deferred_abilities <<
       if (@user = user)
 
+        can :read, Setup::CrossSharedCollection, origin: :shared
+        can :read, Setup::CrossSharedCollection, owner_id: user.id, origin: :owner
+        can [:update, :delete], Setup::CrossSharedCollection, owner_id: user.id, origin: :owner
+
         deferred_abilities <<
           if user.super_admin?
             SuperUser
@@ -72,7 +76,7 @@ class Ability
 
   UNCONDITIONAL_ADMIN_CROSSING_MODELS = CROSSING_MODELS + [Setup::Scheduler]
 
-  ADMIN_CROSSING_MODELS = UNCONDITIONAL_ADMIN_CROSSING_MODELS
+  ADMIN_CROSSING_MODELS = UNCONDITIONAL_ADMIN_CROSSING_MODELS + [Setup::CrossSharedCollection]
 
   def can?(action, subject, *extra_args)
     return true if action == :digest
@@ -214,6 +218,9 @@ class Ability
       ].each do |hash|
         hash.each do |keys, models|
           keys.delete(:simple_cross)
+          if [:read, :update, :delete].any? { |key| keys.include?(key) }
+            models.delete(Setup::CrossSharedCollection)
+          end
         end
       end
 
@@ -271,20 +278,21 @@ class Ability
         ]
     can [:read, :create], Cenit::ActiveTenant
     can [:read, :update], Setup::Configuration
-    can :delete, Setup::Storage
+    can :delete, [Setup::Storage, Setup::CrossSharedCollection]
     can :delete, Setup::CenitDataType, origin: :tmp
     can :read, RabbitConsumer
+    can :read, :update, Setup::CrossSharedCollection
     can :read, Cenit::ApplicationId
     can(:delete, Cenit::ApplicationId) do |app_id|
       app_id.app.nil?
     end
     can [:read, :update], Cenit::BuildInApp
 
+    # can :simple_cross, Setup::CrossSharedCollection, installed: true
     # can :simple_cross, UNCONDITIONAL_ADMIN_CROSSING_MODELS
   end
 
   class Anonymous < self
     extend CanCan::Ability
-
   end
 end
