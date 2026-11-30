@@ -22,7 +22,9 @@ RSpec.describe 'API v3 relaunch operations', type: :request, api_v3_requests: tr
 
   it 'creates an algorithm execution through the v3 digest' do
     namespace = Setup::Namespace.create!(name: name)
-    algorithm = Setup::Algorithm.create!(namespace: namespace.name, name: 'smoke', code: '42')
+    algorithm = Setup::Algorithm.create!(
+      namespace: namespace.name, name: 'smoke', language: :javascript, code: 'return 42;'
+    )
     path = "/api/v3/setup/algorithm/#{algorithm.id}/digest"
     account = Account.current
     user = User.current
