@@ -56,11 +56,25 @@ differences, credential changes, and follow-up acceptance criteria.
 
 ## Local collections
 
-Shared Collections, publishing, push, and reinstall have been retired.
-Finish pending requests for those tasks in the older release. Back up or
-export historical packages before upgrading; Slim does not delete their
-MongoDB documents or install their catalog definitions. Recover old
-packages using the previous release on an isolated copy of the backup.
+Shared Collections is available again alongside local JSON portability.
+The original catalog model and task types are registered so existing
+documents can be read without a data migration. This does not seed,
+repair, or import historical packages into a fresh database. Back up
+existing data and verify any package that references a retired runtime
+or external service before installing it. Reinstall is authenticated and
+uses POST rather than GET. Publishing creates a private package for its
+owner; administrators can promote packages to the shared catalog.
+Existing pending pulls without a compatible
+review can be started again from the catalog. Legacy private packages
+without a recorded owner should be reviewed by an administrator before
+assigning ownership; they are not exposed to ordinary users.
+
+**Revisit the removal later.** First inventory the historical MongoDB
+catalog, identify active consumers and their need for versioned
+distribution, installation parameters and dependencies, and verify that
+the alternative handles upgrades without losing references or local
+changes. Use recent attributable successful executions as evidence;
+the historical pull counter alone is not proof of active use.
 
 In Slim, open a local Collection and use **Export JSON**. The API endpoint
 is `GET /api/v3/setup/collection/:id/digest/export`. It checks the current
@@ -75,8 +89,8 @@ tenant, then review and apply the changes in the import task. The API
 accepts JSON or a multipart file at `POST /api/v3/setup/collection/import`
 with Collection create and digest permission, plus DataType digest permission
 as required by the earlier typed import entry point. Configure
-credentials separately at the destination. The old catalog installation
-parameters and remote updates are not part of the local import contract.
+credentials separately at the destination. Catalog installation parameters
+and remote updates are not part of the local import contract.
 
 ## Provider-specific OAuth integrations
 
