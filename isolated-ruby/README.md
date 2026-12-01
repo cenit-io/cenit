@@ -59,6 +59,32 @@ and write-only fields are excluded by default. The converter and its algorithms
 share the existing budget of 16 lookups per execution and 16 KiB per response.
 The sandbox retains `--network=none`.
 
+## Read tenant CSV and JSON files
+
+Use the File Data Type's `namespace/name` and a saved file ID. For example,
+a source payment can reference a statement already uploaded to Cenit.
+
+```ruby
+require 'csv'
+
+statement = cenit.file_type('Finance/Statements').read_text(source.fetch('statement_id'))
+row = CSV.parse(statement, headers: true).find { |entry| entry['reference'] == source.fetch('reference') }
+{ 'statement_amount' => Integer(row.fetch('amount'), 10) }
+```
+
+Object IDs and string IDs are passed as strings. Pass a Ruby integer for a
+File Data Type with integer IDs. Cenit resolves the type inside the active
+tenant and applies the same actor, code publisher and OAuth checks as
+conventional Data Type lookup, including record-level read filters. The
+converter has no per-type registration.
+
+The worker returns UTF-8 text from saved files on the Local DB file store with
+media type `text/csv` or `application/json`. Each file is capped at 8 KiB and
+shares the 16 KiB encoded response limit and 16-request budget with other
+lookups. An inaccessible, missing, or unsupported file fails the conversion.
+Use a JSON Data Type for tabular data that will be searched on every record or
+for contents larger than the file limit.
+
 ## Read-only lookup with explicit grants
 
 Rebuild the runner image before enabling lookup. Set
@@ -131,3 +157,15 @@ bridge can reach that listener, then run
 `bundle exec rspec spec/models/setup/ruby_converter_spec.rb` against the test
 database. The spec submits the flow and delivers its queued token directly to
 the Cenit consumer.
+
+To exercise actual AMQP delivery locally, start the test dependencies with
+`docker compose up -d --wait mongo_server redis rabbitmq`. Configure
+`DB_TEST_HOST` and a disposable `DB_TEST` on that MongoDB instance, set
+`REDIS_HOST=127.0.0.1` and
+`RABBITMQ_BIGWIG_TX_URL=amqp://cenit_rabbit:cenit_rabbit@127.0.0.1:5672/cenit_rabbit_vhost`.
+With the runner image and TCP probe above, run:
+
+```sh
+SKIP_RABBIT_MQ=0 UNICORN_CENIT_SERVER=1 DELAY_TASKS=0 CENIT_RUBY_WORKER_AMQP_TEST=1 \
+  bundle exec rspec spec/integration/isolated_ruby_worker_spec.rb
+```

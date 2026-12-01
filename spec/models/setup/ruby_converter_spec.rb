@@ -236,6 +236,126 @@ RSpec.describe Setup::RubyConverter do
     end
   end
 
+  context 'with tenant file access by convention' do
+    let(:file_type) { Setup::FileDataType.create!(namespace: namespace, name: 'Statements') }
+    let(:contents) { "reference,amount\nCenit,42\n" }
+    let(:file) do
+      file_type.new_from(contents, 'filename' => 'bank.csv', 'contentType' => 'text/csv').tap(&:save!)
+    end
+    let(:query) { { 'file_type' => "#{namespace}/Statements", 'id' => file.id.to_s } }
+
+    def convert_using_file_request(request)
+      allow(Cenit::IsolatedRubyRunner).to receive(:run) do |**_, &lookup|
+        { 'label' => lookup.call(request) }
+      end
+      converter.run(object: source)
+    end
+
+    def read_scope_for(type)
+      Cenit::OauthScope.new("read #{JSON.generate('_id' => { '$in' => [type.id.to_s] })}")
+    end
+
+    it 'reads a stored CSV under a matching OAuth scope and persists the destination' do
+      previous_scope = Cenit::OauthScope.current
+      Cenit::OauthScope.current = read_scope_for(file_type)
+
+      target = convert_using_file_request(query)
+
+      expect(target_type.records_model.where(id: target.id).first['label']).to eq(contents)
+    ensure
+      Cenit::OauthScope.current = previous_scope
+    end
+
+    it 'returns UTF-8 JSON as text and supports string file IDs' do
+      strings = Setup::FileDataType.create!(namespace: namespace, name: 'Strings', id_type: 'string')
+      json = '{"city":"Bogotá"}'
+      strings.new_from(json, 'id' => 'daily.json', 'contentType' => 'application/json; charset=utf-8').save!
+
+      target = convert_using_file_request('file_type' => "#{namespace}/Strings", 'id' => 'daily.json')
+
+      expect(target['label']).to eq(json)
+    end
+
+    it 'supports integer file IDs without coercing strings' do
+      integers = Setup::FileDataType.create!(namespace: namespace, name: 'Integer IDs', id_type: 'integer')
+      integers.new_from(contents, 'id' => 42, 'contentType' => 'text/csv').save!
+      request = { 'file_type' => "#{namespace}/Integer IDs", 'id' => 42 }
+
+      expect(convert_using_file_request(request)['label']).to eq(contents)
+      expect { convert_using_file_request(request.merge('id' => '42')) }
+        .to raise_error(Cenit::IsolatedRubyRunner::Error, /file ID/)
+    end
+
+    it 'enforces OAuth resource scope' do
+      previous_scope = Cenit::OauthScope.current
+      Cenit::OauthScope.current = read_scope_for(source_type)
+
+      expect { convert_using_file_request(query) }
+        .to raise_error(Cenit::IsolatedRubyRunner::Error, /not authorized/)
+      expect(target_type.records_model.count).to eq(0)
+    ensure
+      Cenit::OauthScope.current = previous_scope
+    end
+
+    it 'enforces read conditions on the file record' do
+      request = query
+      converter
+      read_policy = Class.new { include CanCan::Ability }.new
+      read_policy.can(:read, Setup::FileDataType)
+      read_policy.can(:read, Mongoff::Model, filename: 'other.csv')
+      allow(Ability).to receive(:new).with(User.current).and_return(read_policy)
+
+      expect { convert_using_file_request(request) }
+        .to raise_error(Cenit::IsolatedRubyRunner::Error, /not authorized/)
+      expect(target_type.records_model.count).to eq(0)
+    end
+
+    it 'requires read permission on the file type' do
+      request = query
+      converter
+      read_policy = Class.new { include CanCan::Ability }.new
+      read_policy.can(:read, Mongoff::Model)
+      allow(Ability).to receive(:new).with(User.current).and_return(read_policy)
+
+      expect { convert_using_file_request(request) }
+        .to raise_error(Cenit::IsolatedRubyRunner::Error, /not authorized/)
+    end
+
+    it 'does not resolve a file type owned by another tenant' do
+      account = Account.new_for_create(owner: User.current, owner_id: User.current.id, name: "#{namespace} file tenant")
+      account.save!
+      foreign_file = account.switch do
+        type = Setup::FileDataType.create!(namespace: namespace, name: 'Foreign Statement')
+        type.new_from(contents, 'contentType' => 'text/csv').tap(&:save!)
+      end
+
+      expect { convert_using_file_request('file_type' => "#{namespace}/Foreign Statement", 'id' => foreign_file.id.to_s) }
+        .to raise_error(Cenit::IsolatedRubyRunner::Error, /not authorized/)
+      expect(target_type.records_model.count).to eq(0)
+    end
+
+    it 'rejects structured IDs rather than treating them as database selectors' do
+      expect { convert_using_file_request(query.merge('id' => { '$ne' => '' })) }
+        .to raise_error(Cenit::IsolatedRubyRunner::Error, /file ID/)
+      expect(target_type.records_model.count).to eq(0)
+    end
+
+    it 'rejects unsupported media types and oversized or non-text content' do
+      rejected = [
+        ['binary', 'application/octet-stream', /CSV or JSON/],
+        ['a' * (Cenit::IsolatedRubyDataTypes::MAX_FILE_BYTES + 1), 'text/csv', /too large/],
+        ["\xFF".b, 'text/csv', /UTF-8 text/]
+      ]
+      rejected.each do |content, mime, error|
+        record = file_type.new_from(content, 'contentType' => mime)
+        record.save!
+        expect { convert_using_file_request('file_type' => "#{namespace}/Statements", 'id' => record.id.to_s) }
+          .to raise_error(Cenit::IsolatedRubyRunner::Error, error)
+      end
+      expect(target_type.records_model.count).to eq(0)
+    end
+  end
+
   context 'with tenant-scoped algorithm grants' do
     let(:suffix_algorithm) do
       Setup::Algorithm.create!(

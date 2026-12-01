@@ -46,7 +46,9 @@ module Setup
       data_types = Cenit::IsolatedRubyDataTypes.new(self)
       algorithms = Cenit::IsolatedRubyAlgorithms.for_converter(self, &data_types.method(:include_algorithm))
       attributes = Cenit::IsolatedRubyRunner.run(code: options[:code], source: source, algorithms: algorithms) do |query|
-        if query.is_a?(Hash)
+        if query.is_a?(Hash) && query.key?('file_type')
+          data_types.read_file(query)
+        elsif query.is_a?(Hash)
           data_types.find(query)
         elsif lookup
           lookup.call(query)

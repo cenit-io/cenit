@@ -1,6 +1,8 @@
 module Cenit
   class IsolatedRubyDataTypes
     DENIED = 'Isolated Ruby data type is not authorized'
+    MAX_FILE_BYTES = 8 * 1024
+    FILE_MEDIA_TYPES = %w[text/csv application/json].freeze
 
     def initialize(converter)
       @code_records = [converter]
@@ -18,29 +20,7 @@ module Cenit
         raise IsolatedRubyRunner::Error, 'Invalid isolated Ruby data type request'
       end
 
-      ref = request['data_type']
-      unless ref.is_a?(String) && ref.bytesize.between?(3, 256)
-        raise IsolatedRubyRunner::Error, 'Expected a data type in namespace/name form'
-      end
-      namespace, _, name = ref.rpartition('/')
-      if namespace.empty? || name.empty?
-        raise IsolatedRubyRunner::Error, 'Expected a data type in namespace/name form'
-      end
-
-      readers = abilities
-      matches = Setup::JsonDataType.where(namespace: namespace, name: name, tenant_id: @tenant.id)
-        .select { |data_type| data_type.origin == :default && data_type.namespace == namespace && data_type.name == name }
-      data_type = matches.first
-      unless matches.one? && readers.all? { |ability| ability.can?(:read, data_type) }
-        raise IsolatedRubyRunner::Error, DENIED
-      end
-
-      model = data_type.records_model
-      unless model.is_a?(Mongoff::Model) && model.persistable? && data_type.schema['sandbox_read'] != false &&
-          model.schema['sandbox_read'] != false && (!@oauth_scope || @oauth_scope.can?(:read, model))
-        raise IsolatedRubyRunner::Error, DENIED
-      end
-
+      model, readers = authorized_model(Setup::JsonDataType, request['data_type'], Mongoff::Model)
       fields = model.properties.select do |field|
         next false unless IsolatedRubyLookup.scalar_field?(model, field)
 
@@ -54,13 +34,83 @@ module Cenit
         raise IsolatedRubyRunner::Error, 'Invalid isolated Ruby data type search field or value'
       end
 
-      selectors = readers.map { |ability| model.accessible_by(ability, :read).selector.to_h }
-      IsolatedRubyLookup.find_record(model, field, value, fields, selectors: selectors.reject(&:empty?))
+      IsolatedRubyLookup.find_record(model, field, value, fields, selectors: read_selectors(model, readers))
     rescue CanCan::Error
       raise IsolatedRubyRunner::Error, DENIED
     end
 
+    def read_file(request)
+      unless request.keys.sort == %w[file_type id]
+        raise IsolatedRubyRunner::Error, 'Invalid isolated Ruby file request'
+      end
+
+      model, readers = authorized_model(Setup::FileDataType, request['file_type'], Mongoff::GridFs::FileModel)
+      id = file_id(model.data_type, request['id'])
+      file = model.all.and({ '_id' => id }, *read_selectors(model, readers)).max_time_ms(500).limit(1).first
+      unless file && file.id == id && file.file_store == Cenit::FileStore::LocalDb
+        raise IsolatedRubyRunner::Error, DENIED
+      end
+
+      media_type = file.content_type.to_s.split(';', 2).first.to_s.strip.downcase
+      unless FILE_MEDIA_TYPES.include?(media_type)
+        raise IsolatedRubyRunner::Error, 'Isolated Ruby file must be CSV or JSON'
+      end
+      unless file.length.is_a?(Integer) && file.length.between?(0, MAX_FILE_BYTES)
+        raise IsolatedRubyRunner::Error, 'Isolated Ruby file is too large'
+      end
+
+      text = (file.read(MAX_FILE_BYTES + 1) || '').dup.force_encoding(Encoding::UTF_8)
+      unless text.bytesize == file.length && text.valid_encoding? && !text.include?("\0")
+        raise IsolatedRubyRunner::Error, 'Isolated Ruby file must contain UTF-8 text'
+      end
+      text
+    rescue CanCan::Error, Mongo::Error
+      raise IsolatedRubyRunner::Error, DENIED
+    end
+
     private
+
+    def authorized_model(data_type_class, ref, model_class)
+      unless ref.is_a?(String) && ref.bytesize.between?(3, 256)
+        raise IsolatedRubyRunner::Error, 'Expected a data type in namespace/name form'
+      end
+      namespace, _, name = ref.rpartition('/')
+      if namespace.empty? || name.empty?
+        raise IsolatedRubyRunner::Error, 'Expected a data type in namespace/name form'
+      end
+
+      readers = abilities
+      matches = data_type_class.where(namespace: namespace, name: name, tenant_id: @tenant.id)
+        .select { |data_type| data_type.origin == :default && data_type.namespace == namespace && data_type.name == name }
+      data_type = matches.first
+      unless matches.one? && readers.all? { |ability| ability.can?(:read, data_type) }
+        raise IsolatedRubyRunner::Error, DENIED
+      end
+
+      model = data_type.records_model
+      unless model.is_a?(model_class) && model.persistable? && data_type.schema['sandbox_read'] != false &&
+          model.schema['sandbox_read'] != false && (!@oauth_scope || @oauth_scope.can?(:read, model))
+        raise IsolatedRubyRunner::Error, DENIED
+      end
+
+      [model, readers]
+    end
+
+    def read_selectors(model, readers)
+      readers.map { |ability| model.accessible_by(ability, :read).selector.to_h }.reject(&:empty?)
+    end
+
+    def file_id(data_type, value)
+      case data_type.id_type
+      when 'string'
+        return value if value.is_a?(String) && value.bytesize.between?(1, IsolatedRubyLookup::MAX_KEY_BYTES)
+      when 'integer'
+        return value if value.is_a?(Integer) && value.bit_length <= 63
+      else
+        return BSON::ObjectId.from_string(value) if value.is_a?(String) && value.match?(/\A[0-9a-fA-F]{24}\z/)
+      end
+      raise IsolatedRubyRunner::Error, 'Invalid isolated Ruby file ID'
+    end
 
     def abilities
       @abilities ||= begin
