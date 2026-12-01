@@ -122,8 +122,8 @@ module Setup
     def for_each_dependence(stack = [], &block)
       dependencies.each do |dependence|
         stack << dependence
-        dependence.for_each_dependence(stack, &block)
         block.call(dependence, stack)
+        dependence.for_each_dependence(stack, &block)
         stack.pop
       end if block
     end

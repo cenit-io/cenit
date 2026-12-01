@@ -7,7 +7,21 @@ class AppController < ApplicationController
 
   def index
     content = @app_action.run(@app_control)
-    render plain: content if @app_control && !@app_control.done?
+    if @app_control && !@app_control.done?
+      if @app_action.algorithm.language == :ruby
+        render json: JSON.generate(content)
+      else
+        render plain: content
+      end
+    end
+  rescue Setup::RubyActionExecution::Unavailable => ex
+    render json: { error: ex.message }, status: :service_unavailable
+  rescue Setup::RubyActionExecution::TimedOut => ex
+    render json: { error: ex.message }, status: :gateway_timeout
+  rescue Setup::RubyActionExecution::Failed => ex
+    render json: { error: ex.message }, status: :unprocessable_entity
+  rescue CanCan::AccessDenied
+    render json: { error: 'Action is not authorized' }, status: :forbidden
   rescue Exception => ex
     Setup::SystemNotification.create_from(ex, "Handling action #{@app.custom_title} -> #{@app_action}")
     render plain: ex.message, status: :internal_server_error if @app_control && !@app_control.done?

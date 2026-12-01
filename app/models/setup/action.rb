@@ -62,9 +62,17 @@ module Setup
 
     def run(control)
       @control = control
-      params = [{ 'path' => request_path, 'path_params' => path_params, 'params' => control.action.params }]
-      params << control.action.params if algorithm.parameters.size > 1
-      algorithm.run(params)
+      values = control.action.params
+      if algorithm.language == :ruby
+        values = values.except('X-Tenant-Access-Key', 'X-Tenant-Access-Token', 'X-User-Access-Key', 'X-User-Access-Token')
+      end
+      params = [{ 'path' => request_path, 'path_params' => path_params, 'params' => values }]
+      params << values if algorithm.parameters.size > 1
+      if algorithm.language == :ruby
+        Setup::RubyActionExecution.request(algorithm, params)
+      else
+        algorithm.run(params)
+      end
     end
 
     def to_s
