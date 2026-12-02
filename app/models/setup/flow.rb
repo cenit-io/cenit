@@ -1,4 +1,5 @@
 require 'nokogiri'
+require 'cenit/github_issue_publisher'
 
 module Setup
   class Flow
@@ -52,6 +53,7 @@ module Setup
     field :lot_size, type: Integer
 
     belongs_to :webhook, class_name: 'Setup::Webhook', inverse_of: nil
+    belongs_to :github_issue_destination, class_name: 'Setup::GithubIssueDestination', inverse_of: nil
     binding_belongs_to :authorization, class_name: 'Setup::Authorization', inverse_of: nil
     binding_belongs_to :connection_role, class_name: 'Setup::ConnectionRole', inverse_of: nil
     belongs_to :before_submit, class_name: 'Setup::Algorithm', inverse_of: nil
@@ -116,7 +118,12 @@ module Setup
             rejects(:scope_filter, :scope_evaluator)
           end
         end
-        if [:Import, :Export].include?(translator.type)
+        if github_issue_destination
+          errors.add(:github_issue_destination, 'requires a single-record export template') unless
+            translator.type == :Export && !translator.try(:bulk_source) && data_type.present?
+          rejects(:webhook, :connection_role, :authorization, :before_submit, :response_translator, :response_data_type,
+                  :notify_request, :notify_response, :lot_size)
+        elsif [:Import, :Export].include?(translator.type)
           requires(:webhook)
           if translator.type == :Import
             unless before_submit.nil? || before_submit.parameters.size == 1 || before_submit.parameters.size == 2
@@ -315,13 +322,16 @@ module Setup
     end
 
     def sources(message)
-      if (selector = selector_from(message))
-        data_type.where(selector)
-      elsif (ids = source_ids_from(message))
-        data_type.where(:_id.in => ids)
-      else
-        data_type.all
-      end
+      scope =
+        if (selector = selector_from(message))
+          data_type.where(selector)
+        elsif (ids = source_ids_from(message))
+          data_type.where(:_id.in => ids)
+        else
+          data_type.all
+        end
+      revision = message[:source_revision]
+      revision && data_type.records_model.try(:revisioned?) ? scope.where(revision: revision) : scope
     end
 
     class << self
@@ -373,9 +383,11 @@ module Setup
         end
       else
         sources(message).each do |obj|
+          status = 'succeeded'
           begin
             translator.run(object: obj, discard_events: discard_events, task: message[:task], data_type: data_type, options: options)
           rescue Exception => ex
+            status = 'rejected'
             msg = "Error translating record with ID '#{obj.id}' of type '#{data_type.custom_title}' when executing '#{translator.custom_title}': #{ex.message}"
             if task
               task.notify(message: msg)
@@ -383,6 +395,10 @@ module Setup
             else
               fail msg
             end
+          end
+          if (execution = task&.current_execution)
+            result = execution.record_results.find_or_initialize_by(source_data_type: data_type, source_id: obj.id.to_s)
+            result.update!(flow: self, status: status)
           end
         end
       end
@@ -445,6 +461,8 @@ module Setup
     end
 
     def translate_export(message, &block)
+      return publish_github_issues(message) if github_issue_destination
+
       limit = translator.try(:bulk_source) ? lot_size || 1000 : 1
       source_scope = sources(message)
       max = source_scope.count - 1
@@ -522,6 +540,16 @@ module Setup
       end
       Setup::SystemNotification.create(type: :warning, message: "No connections processed") unless connections_present
       Setup::SystemNotification.create(type: :warning, message: "No records processed") unless records_processed
+    end
+
+    def publish_github_issues(message)
+      publisher = Cenit::GithubIssuePublisher.new(github_issue_destination)
+      sources(message).each do |record|
+        body = translator.run(source_data_type: data_type, object_ids: [record.id.to_s], limit: 1, task: message[:task])
+        projection = JSON.parse(body)
+        outcome = publisher.publish(projection)
+        message[:task]&.notify(type: :info, message: "GitHub issue revision #{projection.fetch('revision')}: #{outcome}")
+      end
     end
 
     def unsuccessful_response(http_response, task_msg)

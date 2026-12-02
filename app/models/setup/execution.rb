@@ -19,6 +19,7 @@ module Setup
 
     belongs_to :task, class_name: Setup::Task.to_s, inverse_of: :executions
     has_and_belongs_to_many :notifications, class_name: Setup::SystemNotification.to_s, inverse_of: nil
+    has_many :record_results, class_name: 'Setup::FlowRecordResult', inverse_of: :execution, dependent: :delete_all
 
     field :status, type: StringifiedSymbol, default: :pending
     field :started_at, type: DateTime

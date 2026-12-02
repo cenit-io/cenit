@@ -525,7 +525,8 @@ module Api::V3
           end
         target_model = options[:klass] || klass
         target = options[:item] || target_model || @item || klass
-        ability_allowed = @ability.can?(action_symbol, target)
+        ability_allowed = @ability.can?(action_symbol, target) &&
+          (!@ability.user&.read_only_in?(Account.current) || read_only_action?(action_symbol))
         oauth_allowed = @oauth_scope.nil? || @oauth_scope.can?(action_symbol, target_model)
         if ability_allowed && oauth_allowed
           @access_token.hit if @access_token
@@ -577,6 +578,15 @@ module Api::V3
     end
 
     protected
+
+    def read_only_action?(action)
+      return true if action == :read
+
+      # Digest routes include commands that mutate state even on GET.
+      return false unless action == :digest && request.get? && @item.is_a?(Setup::DataType)
+
+      ['', 'schema', 'config', 'search', 'origins', 'download'].include?(params[:_digest_path].to_s)
+    end
 
     def authorized_action?
       authorize_action(skip_response: true)

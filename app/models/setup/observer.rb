@@ -54,11 +54,15 @@ module Setup
       def lookup(obj_now, obj_before = nil)
         data_type = obj_now.orm_model.data_type
         data_type_id = data_type.respond_to?(:id) ? data_type.id : data_type
+        message = { source_id: obj_now.id.to_s }
+        if obj_now.is_a?(Mongoff::Record) && obj_now.orm_model.revisioned?
+          message[:source_revision] = obj_now.revision
+        end
         where(data_type_id: data_type_id).each do |e|
           # Check triggers
           next unless e.triggers_apply_to?(obj_now, obj_before)
           # Start flows
-          Setup::Flow.where(active: true, event: e).each { |f| f.join_process(source_id: obj_now.id.to_s) }
+          Setup::Flow.where(active: true, event: e).each { |f| f.join_process(message.dup) }
           # Start notifications
           Setup::NotificationFlow.where(active: true, observer_ids: { '$all' => [e.id] }).each do |n|
             Setup::NotificationFlowExecution.process(

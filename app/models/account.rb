@@ -22,6 +22,11 @@ class Account
   build_in_data_type.protecting(:number, :authentication_token)
   build_in_data_type.and(
     properties: {
+      read_only: {
+        type: 'boolean',
+        virtual: true,
+        readOnly: true
+      },
       unlocked: {
         type: 'boolean'
       },
@@ -106,6 +111,10 @@ class Account
 
   def locked?
     locked
+  end
+
+  def read_only
+    User.current&.read_only_in?(self) || false
   end
 
   def unlocked?

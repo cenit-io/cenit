@@ -168,6 +168,10 @@ class User
     !account.nil? && account.users.map(&:id).include?(id)
   end
 
+  def read_only_in?(account)
+    account.present? && roles.where(name: 'read_only', resource_type: Account.name, resource_id: account.id).exists?
+  end
+
   def account_ids #TODO look for usages and try to optimize
     accounts.collect(&:id)
   end
