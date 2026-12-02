@@ -94,6 +94,14 @@ module Setup
       { ERROR: 'Invalid JSON syntax', schema: code }
     end
 
+    def merged_schema(options = {})
+      super.tap do |merged|
+        if merged && merged['x-cenit-revisions'] == true && object_schema?(merged)
+          merged['properties']['revision'] = { 'type' => 'integer', 'minimum' => 1, 'readOnly' => true }
+        end
+      end
+    end
+
     def schema=(sch)
       old_schema = schema
       sch = JSON.parse(sch.to_s) unless sch.is_a?(Hash)
@@ -162,6 +170,10 @@ module Setup
           begin
             json_schema, _ = validate_schema
             fail Exception, 'defines invalid property name: _type' if object_schema?(json_schema) && json_schema['properties'].key?('_type')
+            if json_schema['x-cenit-revisions'] == true &&
+               (!object_schema?(json_schema) || json_schema['properties'].key?('revision'))
+              fail Exception, 'x-cenit-revisions requires an object schema and reserves the revision property'
+            end
             self.schema = check_properties(JSON.parse(json_schema.to_json), skip_id_refactoring: true)
           rescue Exception => ex
             errors.add(:schema, ex.message)

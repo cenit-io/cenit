@@ -133,6 +133,33 @@ RAILS_ENV=production MONGODB_URI=mongodb://127.0.0.1:27017/cenit REDIS_HOST=127.
 Configure `CENIT_RUBY_SANDBOX_ALGORITHMS` on the worker for flows that call
 saved algorithms. See [the Ruby runner guide](isolated-ruby/README.md).
 
+#### Publishing ordered revisions to HTTP destinations
+
+Create a `Setup::PublicationDestination` with read and write HTTPS URLs on
+the same origin. Choose the write method and associate the destination with
+a single-record export flow through `publication_destination`. The export
+template returns a JSON object with a positive integer `revision` and `data`.
+
+The default write body includes `revision`, `fingerprint`, and `data`.
+An optional Liquid write template can adapt that body using `publication`,
+the previous JSON response as `remote`, and the stable publication `key`.
+The read endpoint confirms the applied `revision` and `fingerprint`, with an
+optional string `reference`. An optional Liquid read template maps its JSON
+response (available as `remote`) to that receipt. Both templates support
+the `json` filter for encoding values. Use revision 0 for an empty destination.
+
+Configure optional credential headers on the worker using
+`CENIT_PUBLICATION_HEADERS`, a JSON map from `<tenant-id>/<destination-id>`
+to a header object. The worker verifies TLS and rejects HTTP redirects.
+Redis coordinates concurrent workers and MongoDB stores the status per
+tenant, destination, and revision. Read the journal at
+`GET /api/v3/setup/publication`.
+
+When a write has an uncertain outcome, the worker reads the remote receipt
+before taking another action. A still-unconfirmed write is only resent when
+`idempotency_header` names a header that the destination honors for
+deduplication. The worker sends the same key for every attempt of a revision.
+
 #### Fast UI development mode (live reload)
 
 Use this when iterating on UI code to avoid rebuilding the nginx UI image:

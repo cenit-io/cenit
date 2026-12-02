@@ -128,7 +128,10 @@ end
 
   translator
   flow_config
+  publication_destination
+  publication
   flow
+  flow_record_result
   system_notification
   base_oauth_authorization
   oauth2_authorization
