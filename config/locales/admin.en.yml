@@ -5,6 +5,13 @@ en:
       register: "Don't have a user?"
       new_title: 'Continue with'
       submit: 'Log in'
+      heading: 'Log in to Cenit'
+      description: 'Access your integration workspace.'
+      provider_separator: 'or continue with'
+      diagram_source: 'Sources'
+      diagram_target: 'Destinations'
+      story_title: 'Connect your apps. Automate your workflows.'
+      story_description: 'Move and transform data between the tools your team uses every day.'
       forgotten: 'Forgot your password?'
     registration:
       new: "try it free"
