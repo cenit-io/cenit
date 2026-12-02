@@ -54,49 +54,12 @@ module Setup
 
     module ClassMethods
       def parse_options(options)
-        options = options.to_s.strip
-        options = "{#{options}" unless options.start_with?('{')
-        options = "#{options}}" unless options.ends_with?('}')
-        ast =
-          begin
-            ::Parser::CurrentRuby.parse(options)
-          rescue ::Exception
-            nil
-          end
-        if ast && ast.type == :hash
-          check_hash(ast)
-          eval(options)
-        else
-          fail 'have not a Hash syntax'
-        end
-      end
+        parsed = JSON.parse(options.to_s.presence || '{}')
+        raise ArgumentError, 'must be a JSON object' unless parsed.is_a?(Hash)
 
-      private
-
-      def check_hash(ast)
-        ast.children.each do |child|
-          fail 'have not a valid options Hash format.' unless child.type == :pair
-          unless [:sym, :str].include?(child.children[0].type)
-            fail "contains a non valid key '#{child.children[0].location.expression.source}'"
-          end
-          check_value(child.children[1])
-        end
-      end
-
-      def check_array(ast)
-        ast.children.each { |child| check_value(child) }
-      end
-
-      def check_value(ast)
-        if ast.type == :hash
-          check_hash(ast)
-        elsif ast.type == :array
-          check_array(ast)
-        else
-          unless [:sym, :str, :int, :float, :true, :false, :nil].include?(ast.type)
-            fail "contains a non valid value '#{ast.location.expression.source}'"
-          end
-        end
+        parsed.with_indifferent_access
+      rescue JSON::ParserError
+        raise ArgumentError, 'must be a JSON object'
       end
     end
   end

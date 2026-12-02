@@ -10,7 +10,7 @@ unless ENV['UNICORN_CENIT_SERVER'].to_b
         end
       end
     end
-    Cenit::Rabbit.start_consumer
+    Cenit::Rabbit.start_consumer unless ENV['CENIT_EXTERNAL_RABBIT_WORKER'].to_b
     Cenit::Rabbit.start_scheduler
 
     Cenit::Hook.start

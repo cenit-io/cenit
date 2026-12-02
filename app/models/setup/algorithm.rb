@@ -1,4 +1,5 @@
 require 'rkelly'
+require 'ripper'
 
 module Setup
   class Algorithm
@@ -115,20 +116,9 @@ module Setup
       call_links.each(&:do_link)
     end
 
-    attr_accessor :self_linker
-
-    def with_linker(linker)
-      self.self_linker = linker
-      self
-    end
-
     def do_store_output(output)
       rc = []
       r = nil
-
-      while output.capataz_proxy?
-        output = output.capataz_slave
-      end
 
       if output_datatype.is_a? Setup::FileDataType
         begin
@@ -203,7 +193,7 @@ module Setup
       Setup::AlgorithmExecution.process(options.merge(algorithm_id: id.to_s, input: input), &block)
     end
 
-    def run(input = [], task = nil)
+    def run(input = [])
       input = Cenit::Utility.json_value_of(input)
       input = [input] unless input.is_a?(Array)
       input = input.dup
@@ -212,18 +202,19 @@ module Setup
       # Initialize the parameters not entered, with its default values
       parameters[input_size..].to_a.each { |p| input << p.default }
 
-      # Initialize task parameter
-      if index = task_parameter_index
-        input_size += 1 if parameters[index].required && index >= input_size
-        input[index] = task || Setup::Task.current if input[index].nil?
-      end
-
       # Check required parameters
       required_size = required_parameters_size
       fail "expected #{required_size} args but got #{input_size}" if input_size < required_size
 
       begin
-        rc = Cenit::BundlerInterpreter.run(self, *input)
+        rc = case language
+             when :ruby
+               Cenit::IsolatedRubyAlgorithms.run(self, json_arguments(input))
+             when :javascript
+               Cenit::JavascriptAlgorithms.run(self, json_arguments(input))
+             else
+               raise ArgumentError, 'Unsupported algorithm language'
+             end
       rescue Exception => ex
         ex.backtrace.unshift("In algorithm #{namespace}::#{name}")
         raise ex
@@ -253,11 +244,6 @@ module Setup
       rc
     end
 
-    def task_parameter_index
-      # TODO Force task parameter type when parameters types include cenit data types
-      parameters.to_a.index { |p| p.name == 'task' }
-    end
-
     def link?(call_symbol)
       link(call_symbol).present?
     end
@@ -268,10 +254,6 @@ module Setup
       else
         nil
       end
-    end
-
-    def linker_id
-      id.to_s
     end
 
     def for_each_call(visited = Set.new, &block)
@@ -291,9 +273,7 @@ module Setup
         {
           type: 'object',
           properties: properties = {},
-          required: parameters
-                      .select { |p| p.required && p.name != 'task' }
-                      .collect(&:name)
+          required: parameters.select(&:required).map(&:name)
         }
       parameters.each { |p| properties[p.name] = p.schema }
       schema.stringify_keys
@@ -352,12 +332,43 @@ module Setup
 
     protected
 
-    def parse_ruby_code
-      logs = {}
-      unless Capataz.rewrite(code, halt_on_error: false, logs: logs, locals: parameters.collect(&:name))
-        (logs[:errors] ||= []) << 'with no valid Ruby syntax'
+    def json_arguments(value)
+      case value
+      when Array
+        value.map { |item| json_arguments(item) }
+      when Hash
+        value.transform_values { |item| json_arguments(item) }
+      when String, Integer, Float, TrueClass, FalseClass, NilClass
+        value
+      when Symbol, BSON::ObjectId
+        value.to_s
+      else
+        if value.is_a?(Edi::Formatter)
+          json_arguments(value.default_hash(protected: true, plain_properties: true))
+        else
+          raise ArgumentError, 'Algorithm arguments must be JSON values or Cenit records'
+        end
       end
-      logs
+    end
+
+    def parse_ruby_code
+      return { errors: ['is too large'] } if code.bytesize > Cenit::IsolatedRubyRunner::MAX_CODE_BYTES
+
+      ast = Ripper.sexp(code)
+      return { errors: ['with no valid Ruby syntax'] } unless ast
+
+      calls = Set.new
+      collect_ruby_calls(ast, calls)
+      { self_sends: calls - parameters.map(&:name) - %w(args lookup cenit call_algorithm) }
+    end
+
+    def collect_ruby_calls(node, calls)
+      return unless node.is_a?(Array)
+
+      if %i[vcall fcall command].include?(node[0]) && node[1]&.first == :@ident
+        calls << node[1][1]
+      end
+      node.each { |child| collect_ruby_calls(child, calls) }
     end
 
     def parse_javascript_code

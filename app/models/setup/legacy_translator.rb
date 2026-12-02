@@ -29,7 +29,7 @@ module Setup
 
     field :discard_chained_records, type: Mongoid::Boolean
 
-    before_save :validates_configuration, :validates_code
+    before_save :validates_configuration
 
     def validates_configuration
       requires(:name)
@@ -73,7 +73,7 @@ module Setup
         else
           requires(:code)
           rejects(:source_exporter, :target_importer)
-          rejects(:source_handler) unless style == 'ruby'
+          rejects(:source_handler)
         end
       end
       abort_if_has_errors
@@ -81,13 +81,6 @@ module Setup
 
     def type_enum
       self.class.type_enum
-    end
-
-    def validates_code
-      if style == 'ruby'
-        Capataz.validate(code).each { |error| errors.add(:code, error) }
-      end
-      abort_if_has_errors
     end
 
     def reject_message(field = nil)
@@ -103,23 +96,12 @@ module Setup
     STYLES_MAP = {
       'liquid' => { Setup::Transformation::LiquidExportTransform => [:Export],
                     Setup::Transformation::LiquidConversionTransform => [:Conversion] },
-      # 'json.rabl' => {Setup::Transformation::ActionViewTransform => [:Export]},
-      # 'xml.rabl' => {Setup::Transformation::ActionViewTransform => [:Export]},
-      # 'xml.builder' => {Setup::Transformation::ActionViewTransform => [:Export]},
-      # 'html.haml' => {Setup::Transformation::ActionViewTransform => [:Export]},
-      'html.erb' => { Setup::Transformation::ActionViewTransform => [:Export] },
-      # 'csv.erb' => {Setup::Transformation::ActionViewTransform => [:Export]},
-      'js.erb' => { Setup::Transformation::ActionViewTransform => [:Export] },
-      # 'text.erb' => {Setup::Transformation::ActionViewTransform => [:Export]},
-      'ruby' => { Setup::Transformation::Ruby => [:Import, :Export, :Update, :Conversion] },
       #'chain' => { Setup::Transformation::ChainTransform => [:Conversion] },
       'mapping' => { Setup::Transformation::MappingTransform => [:Conversion] }
     }
 
     def code_extension
       case style
-      when 'ruby'
-        '.rb'
       when 'chain'
         ''
       else
@@ -133,10 +115,6 @@ module Setup
       'xml.rabl': ['application/xml'],
       'xml.builder': ['application/xml'],
       'html.haml': ['text/html'],
-      'html.erb': ['text/html'],
-      'csv.erb': ['text/csv'],
-      'js.erb': %w(application/x-javascript application/javascript text/javascript),
-      'text.erb': ['text/plain']
     }.stringify_keys
 
     def style_enum
@@ -275,7 +253,7 @@ module Setup
       if source_handler
         source_options(options, bulk: true)
       else
-        { source: options[:object], target: style == 'ruby' ? target_data_type.records_model.new : nil }
+        { source: options[:object], target: nil }
       end
     end
 

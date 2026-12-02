@@ -62,29 +62,9 @@ module Setup
 
     def run(control)
       @control = control
-      params = [control]
+      params = [{ 'path' => request_path, 'path_params' => path_params, 'params' => control.action.params }]
       params << control.action.params if algorithm.parameters.size > 1
-      algorithm.with_linker(self).run(params)
-    end
-
-    def link?(call_symbol)
-      algorithm.link?(call_symbol) || control[call_symbol]
-    end
-
-    def link(call_symbol)
-      unless (alg =algorithm.link(call_symbol))
-        alg =
-          if (record = control[call_symbol]).is_a?(Setup::Algorithm)
-            record
-          else
-            -> { record }
-          end
-      end
-      alg
-    end
-
-    def linker_id
-      'a' + id.to_s
+      algorithm.run(params)
     end
 
     def to_s

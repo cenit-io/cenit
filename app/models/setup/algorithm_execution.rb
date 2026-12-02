@@ -19,9 +19,8 @@ module Setup
     end
 
     def run(message)
-      algorithm_id = message[:algorithm_id]
       if (algorithm = agent_from_msg)
-        result = algorithm.run(message[:input], self).capataz_slave
+        result = algorithm.run(message[:input])
         klass = Setup::BuildInDataType::SCHEMA_TYPE_MAP.keys.detect do |type|
           type && (result.class == type || result.class < type)
         end

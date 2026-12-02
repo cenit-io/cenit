@@ -1,0 +1,39 @@
+#!/usr/bin/env ruby
+
+require 'json'
+require 'open3'
+
+image = ENV['CENIT_RUBY_SANDBOX_IMAGE']
+abort 'Set CENIT_RUBY_SANDBOX_IMAGE on the worker' if image.nil? || image.empty?
+abort 'Set RABBITMQ_BIGWIG_TX_URL on the worker' if ENV['RABBITMQ_BIGWIG_TX_URL'].to_s.empty?
+
+begin
+  runtimes, status = Open3.capture2('docker', 'info', '--format', '{{json .Runtimes}}', err: File::NULL)
+  abort 'The worker requires a Docker daemon with runsc registered' unless status.success? && JSON.parse(runtimes).key?('runsc')
+  unless system('docker', 'image', 'inspect', '--', image, out: File::NULL, err: File::NULL)
+    abort 'Build or load the configured Ruby sandbox image on the worker daemon'
+  end
+rescue Errno::ENOENT, JSON::ParserError
+  abort 'The worker requires a Docker daemon with runsc registered'
+end
+
+# This process starts one consumer explicitly and delegates the scheduler to the API.
+ENV['UNICORN_CENIT_SERVER'] = '1'
+ENV['SKIP_DB_INITIALIZATION'] = '1'
+require_relative '../config/environment'
+
+reader, writer = IO.pipe
+%w[INT TERM].each do |signal|
+  Signal.trap(signal) { writer.write_nonblock('.', exception: false) }
+end
+
+begin
+  abort 'Could not start the RabbitMQ consumer' unless Cenit::Rabbit.start_consumer
+
+  puts 'Cenit RabbitMQ worker ready with runsc'
+  reader.read(1)
+ensure
+  Cenit::Rabbit.close
+  reader.close
+  writer.close
+end

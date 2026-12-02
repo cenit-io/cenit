@@ -156,25 +156,6 @@ module Setup
       abort_if_has_errors
     end
 
-    after_save :clean_code_cache
-
-    def clean_code_cache
-      Capataz::Cache.clean(code_key)
-    end
-
-    def code_key
-      prefix =
-        case origin
-        when :default
-          Tenant.current&.id
-        when :owner
-          Tenant.current&.owner&.id
-        else
-          origin
-        end
-      "#{prefix}##{id}"
-    end
-
     def type_enum
       TYPES
     end

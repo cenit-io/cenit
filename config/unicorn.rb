@@ -77,10 +77,10 @@ after_fork do |server, worker|
 
     scheduler = Cenit::Rabbit.start_scheduler
     data_sink = Cenit::Hook.start
-    unless scheduler || data_sink
+    unless scheduler || data_sink || ENV['CENIT_EXTERNAL_RABBIT_WORKER'].to_b
       Cenit::Rabbit.start_consumer
     end
-  elsif worker.nr <= Cenit.maximum_unicorn_consumers
+  elsif worker.nr <= Cenit.maximum_unicorn_consumers && !ENV['CENIT_EXTERNAL_RABBIT_WORKER'].to_b
     puts "Starting consumer on Unicorn Worker..."
     Cenit::Rabbit.start_consumer
   end
