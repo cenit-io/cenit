@@ -133,6 +133,20 @@ RAILS_ENV=production MONGODB_URI=mongodb://127.0.0.1:27017/cenit REDIS_HOST=127.
 Configure `CENIT_RUBY_SANDBOX_ALGORITHMS` on the worker for flows that call
 saved algorithms. See [the Ruby runner guide](isolated-ruby/README.md).
 
+#### Publishing ordered revisions to GitHub issues
+
+Create a `Setup::GithubIssueDestination` for an existing issue and select it as
+the `github_issue_destination` of a single-record export flow. Its template
+returns a JSON object with an integer `revision`, a Markdown `body` section,
+and optional `labels` belonging to the configured label prefix. The publisher
+updates the managed section and preserves the rest of the issue body.
+
+Set `CENIT_GITHUB_ISSUE_TOKENS` on the worker from its secret configuration.
+This JSON object maps `<tenant-id>/<destination-id>` to a GitHub credential
+authorized to update the configured repository. Workers use Redis to serialize
+publications to a destination and MongoDB to track each revision within its
+tenant. Query the journal through `GET /api/v3/setup/github_issue_publication`.
+
 #### Fast UI development mode (live reload)
 
 Use this when iterating on UI code to avoid rebuilding the nginx UI image:

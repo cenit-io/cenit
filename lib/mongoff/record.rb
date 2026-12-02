@@ -26,6 +26,7 @@ module Mongoff
       @fields = {}
       @new_record = new_record || false
       initialize_attrs(model, attributes)
+      load_revision(attributes) unless @new_record
       if !@document.key?('_id') && ((id_schema = model.property_schema(:_id)).nil? || !id_schema.key?('type') || id_schema['auto'])
         @document[:_id] = BSON::ObjectId.new
         if id_schema && id_schema['type'] == 'string'
@@ -151,6 +152,8 @@ module Mongoff
 
     def []=(field, value)
       field = field.to_sym
+      return document['revision'] if field == :revision && orm_model.revisioned?
+
       @changed = true
       @validated = false
       field = :_id if %w(id _id).include?(field.to_s)
@@ -322,8 +325,19 @@ module Mongoff
     end
 
     def _reload
-      {}.merge(orm_model.collection.find(_id: _id).read(mode: :primary).first || {})
+      {}.merge(orm_model.collection.find(_id: _id).read(mode: :primary).first || {}).tap { |stored| load_revision(stored) }
     end
+
+    def load_revision(stored)
+      return unless orm_model.revisioned?
+
+      if (revision = stored&.[]('revision'))
+        document['revision'] = revision
+      else
+        document.delete('revision')
+      end
+    end
+    private :load_revision
 
     def reflect_on_all_associations(*macros)
       self.class.reflect_on_all_associations(*macros)

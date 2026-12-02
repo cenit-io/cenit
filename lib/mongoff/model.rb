@@ -77,6 +77,10 @@ module Mongoff
       @persistable
     end
 
+    def revisioned?
+      persistable? && schema['x-cenit-revisions'] == true
+    end
+
     def modelable?
       if @modelable.nil?
         @modelable = model_schema?(schema)

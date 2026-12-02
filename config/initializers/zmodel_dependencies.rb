@@ -128,7 +128,10 @@ end
 
   translator
   flow_config
+  github_issue_destination
+  github_issue_publication
   flow
+  flow_record_result
   system_notification
   base_oauth_authorization
   oauth2_authorization
