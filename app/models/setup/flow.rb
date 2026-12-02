@@ -1,5 +1,5 @@
 require 'nokogiri'
-require 'cenit/github_issue_publisher'
+require 'cenit/publication_publisher'
 
 module Setup
   class Flow
@@ -53,7 +53,7 @@ module Setup
     field :lot_size, type: Integer
 
     belongs_to :webhook, class_name: 'Setup::Webhook', inverse_of: nil
-    belongs_to :github_issue_destination, class_name: 'Setup::GithubIssueDestination', inverse_of: nil
+    belongs_to :publication_destination, class_name: 'Setup::PublicationDestination', inverse_of: nil
     binding_belongs_to :authorization, class_name: 'Setup::Authorization', inverse_of: nil
     binding_belongs_to :connection_role, class_name: 'Setup::ConnectionRole', inverse_of: nil
     belongs_to :before_submit, class_name: 'Setup::Algorithm', inverse_of: nil
@@ -118,8 +118,8 @@ module Setup
             rejects(:scope_filter, :scope_evaluator)
           end
         end
-        if github_issue_destination
-          errors.add(:github_issue_destination, 'requires a single-record export template') unless
+        if publication_destination
+          errors.add(:publication_destination, 'requires a single-record export template') unless
             translator.type == :Export && !translator.try(:bulk_source) && data_type.present?
           rejects(:webhook, :connection_role, :authorization, :before_submit, :response_translator, :response_data_type,
                   :notify_request, :notify_response, :lot_size)
@@ -461,7 +461,7 @@ module Setup
     end
 
     def translate_export(message, &block)
-      return publish_github_issues(message) if github_issue_destination
+      return publish_revisions(message) if publication_destination
 
       limit = translator.try(:bulk_source) ? lot_size || 1000 : 1
       source_scope = sources(message)
@@ -542,13 +542,13 @@ module Setup
       Setup::SystemNotification.create(type: :warning, message: "No records processed") unless records_processed
     end
 
-    def publish_github_issues(message)
-      publisher = Cenit::GithubIssuePublisher.new(github_issue_destination)
+    def publish_revisions(message)
+      publisher = Cenit::PublicationPublisher.new(publication_destination)
       sources(message).each do |record|
         body = translator.run(source_data_type: data_type, object_ids: [record.id.to_s], limit: 1, task: message[:task])
         projection = JSON.parse(body)
         outcome = publisher.publish(projection)
-        message[:task]&.notify(type: :info, message: "GitHub issue revision #{projection.fetch('revision')}: #{outcome}")
+        message[:task]&.notify(type: :info, message: "Publication revision #{projection.fetch('revision')}: #{outcome}")
       end
     end
 

@@ -128,8 +128,8 @@ end
 
   translator
   flow_config
-  github_issue_destination
-  github_issue_publication
+  publication_destination
+  publication
   flow
   flow_record_result
   system_notification

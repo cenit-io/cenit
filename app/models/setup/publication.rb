@@ -1,5 +1,5 @@
 module Setup
-  class GithubIssuePublication
+  class Publication
     include CenitScoped
 
     STATUSES = %w[pending published stale].freeze
@@ -14,7 +14,7 @@ module Setup
     field :status, type: String
     field :attempts, type: Integer, default: 0
     field :reconciled, type: Mongoid::Boolean, default: false
-    field :issue_id, type: Integer
+    field :remote_reference, type: String
 
     index({ destination: 1, status: 1, revision: -1 })
 
