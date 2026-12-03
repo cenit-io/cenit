@@ -71,6 +71,29 @@ Apply the staged deployment. If `api` starts before its dependencies are ready, 
 
 4. Create a **Data Event** for `ContactInput` with a **not null** trigger on `name`. Select the event and converter in an active flow, with the flow scoped to the event source record. Once the flow is active, use **Records** on the input type to create `{"name":"Avery"}`. In **Monitors → Tasks**, confirm the flow task completed and check that `ContactOutput` contains `{"name":"AVERY"}`. These checks exercise the deployed UI, API, RabbitMQ consumer, and MongoDB. The Liquid converter runs without the isolated Ruby worker.
 
+### Verify from the Railway service console
+
+If the converter form returns `403`, use the existing flow smoke runner from the `api` service console in the disposable project. The command below swaps the runner's Ruby converter fixture for Liquid in memory. It submits the flow asynchronously, checks the completed task and target record, and cleans up the test fixtures.
+
+```bash
+runner_code=$(cat <<'RUBY'
+path = 'scripts/e2e/cenit_flow_execution_smoke_runner.rb'
+source = File.read(path)
+abort 'Unsupported smoke runner converter' unless source.gsub!('Setup::RubyConverter', 'Setup::LiquidConverter')
+liquid = '{"name":"{{ source.name | upcase }}"}'
+abort 'Unsupported smoke runner fixture' unless source.sub!(/    converter_code = <<~RUBY\n.*?^    RUBY$/m, '    converter_code = ' + liquid.dump)
+abort 'Unsupported smoke runner expectation' unless source.sub!(/^    expected_name = .+$/, '    expected_name = @record_name.upcase')
+eval(source, TOPLEVEL_BINDING, path)
+RUBY
+)
+CENIT_E2E_EMAIL="${DEFAULT_USER_EMAIL:?Set DEFAULT_USER_EMAIL}" \
+  CENIT_E2E_FLOW_NAMESPACE=RailwaySmokeRuntime \
+  CENIT_E2E_FLOW_RECORD_NAME=Avery \
+  bundle exec rails runner "$runner_code"
+```
+
+Expect `"status": "ok"`, `"task_status": "completed"`, and `"record_name_after_flow": "AVERY"`. Verify browser sign-in separately as described above.
+
 ## Validate a template before sharing
 
 Generate a draft using [Railway’s template composer](https://docs.railway.com/templates/create). Review the service names, volume mounts, health checks, domain references, and secret functions. Set the initial admin email as a user-supplied value and pin the Cenit images to the verified release or commit tags. Deploy the draft into a second empty project and repeat the sign-in and flow checks. Use the [template's share button](https://docs.railway.com/templates/publish-and-share) after both checks pass.
