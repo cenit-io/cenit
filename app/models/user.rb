@@ -1,4 +1,3 @@
-require 'net/http'
 require 'identicon'
 require 'mongoid_userstamp'
 
@@ -149,7 +148,7 @@ class User
   end
 
   def picture_url(size = 50)
-    custom_picture_url(size) || read_attribute(:picture_url) || gravatar_or_identicon_url(size)
+    custom_picture_url(size) || read_attribute(:picture_url) || identicon(size)
   end
 
   def custom_picture_url(_size)
@@ -221,27 +220,8 @@ class User
     email
   end
 
-  def gravatar()
-    gravatar_check = "//gravatar.com/avatar/#{Digest::MD5.hexdigest(avatar_id.to_s.downcase)}.png?d=404"
-    uri = URI.parse(gravatar_check)
-    http = Net::HTTP.new(uri.host, uri.port)
-    request = Net::HTTP::Get.new("/avatar/#{Digest::MD5.hexdigest(avatar_id.to_s.downcase)}.png?d=404")
-    response = http.request(request)
-    response.code.to_i < 400 # from d=404 parameter
-  rescue
-    false
-  end
-
   def identicon(size = 50)
     Identicon.data_url_for avatar_id.to_s.downcase, size
-  end
-
-  def gravatar_or_identicon_url(size = 50)
-    if gravatar
-      "//gravatar.com/avatar/#{Digest::MD5.hexdigest avatar_id.to_s}?s=#{size}"
-    else
-      identicon size
-    end
   end
 
   class << self
