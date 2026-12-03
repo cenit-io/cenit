@@ -275,10 +275,12 @@ module Cenit
           puts 'Lookup scheduler NOT STARTED'
           false
         else
-          @scheduler_job = Rufus::Scheduler.new.interval(
-            "#{Cenit.scheduler_lookup_interval}s",
-            &method(:lookup_messages)
-          )
+          @scheduler_job = Rufus::Scheduler.new.interval("#{Cenit.scheduler_lookup_interval}s") do
+            lookup_messages
+            Setup::DataIngestion.reconcile
+          rescue StandardError => error
+            Rails.logger.error("Cenit task scheduler: #{error.class}")
+          end
           puts 'Lookup scheduler STARTED'
           true
         end

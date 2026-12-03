@@ -112,7 +112,7 @@ module Edi
             if primary_field.empty? && !extract_xml_value(element, model, :_id).nil?
               primary_field << :_id
             end
-            if primary_field.present?
+            if primary_field.present? && !options[:add_new]
               record = find_record(model, container, container_schema) do |criteria|
                 primary_field.each do |property|
                   if (value = extract_xml_value(element, model, property))
@@ -123,6 +123,7 @@ module Edi
             end
           end
           if record
+            options[:update_callback]&.call(record)
             updating = true
             unless model == record.orm_model
               model = record.orm_model
@@ -130,6 +131,7 @@ module Edi
               json_schema = model.schema
             end
           else
+            options[:create_callback]&.call(model) if model&.modelable?
             updating = false
             (record = model.new).instance_variable_set(:@dynamically_created, true)
           end
