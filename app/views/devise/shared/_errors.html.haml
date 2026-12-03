@@ -1,10 +1,7 @@
-.errors
-  %ul
-    - flash.each do |name, msg|
-      - if msg.is_a?(String)
-        - unless name.to_s == 'notice'
-          %li
-            = msg
-    - resource.errors.full_messages.each do |message|
-      %li
-      = message
+- messages = flash.filter_map { |name, message| message if name.to_s != 'notice' && message.is_a?(String) && message != local_assigns[:ignored_message] }
+- messages += resource.errors.full_messages
+- if messages.present?
+  .errors{ role: 'alert' }
+    %ul
+      - messages.each do |message|
+        %li= message
