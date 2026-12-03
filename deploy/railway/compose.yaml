@@ -1,0 +1,42 @@
+services:
+  api:
+    image: ghcr.io/cenit-io/cenit:develop
+    environment:
+      PORT: "8080"
+      SCHEDULER_LOOKUP_INTERVAL: "8"
+      UNICORN_WORKERS: "2"
+      MAXIMUM_UNICORN_CONSUMERS: "2"
+
+  ui:
+    image: ghcr.io/cenit-io/ui:develop
+    environment:
+      PORT: "80"
+      REACT_APP_USE_ENVIRONMENT_CONFIG: "true"
+      REACT_APP_TIMEOUT_SPAN: "300000"
+      REACT_APP_APP_ID: admin
+
+  mongo:
+    image: mongo:7.0
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: cenit
+    volumes:
+      - mongo-data:/data/db
+
+  redis:
+    image: redis:7-alpine
+    volumes:
+      - redis-data:/data
+
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    environment:
+      RABBITMQ_DEFAULT_USER: cenit
+      RABBITMQ_DEFAULT_VHOST: cenit
+      RABBITMQ_NODENAME: rabbit@localhost
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+
+volumes:
+  mongo-data:
+  redis-data:
+  rabbitmq-data:
