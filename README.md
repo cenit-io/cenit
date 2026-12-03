@@ -6,7 +6,9 @@
 [![codebeat](https://codebeat.co/badges/1b596784-b6c1-4ce7-b739-c91b873e4b5d)](https://codebeat.co/projects/github-com-cenit-io-cenit)
 [![License](https://img.shields.io/github/license/cenit-io/cenit)](LICENSE)
 
-Cenit is an open-source integration-platform-as-a-service (iPaaS). It helps teams design integrations, orchestrate data flows, expose APIs, and manage data pipelines across external systems.
+Cenit lets you connect APIs, transform data, and automate workflows. It’s an open-source integration-platform-as-a-service (iPaaS) you can run locally with Docker Compose.
+
+[Run locally](#quick-start-local-docker-compose) · [Build your first flow](https://github.com/cenit-io/cenit-docs/blob/master/docs/basic_integration.md) · [Contribute](#contributing)
 
 - Cloud: [web.cenit.io](https://web.cenit.io)
 - Product documentation: [docs.cenit.io](https://docs.cenit.io/)
