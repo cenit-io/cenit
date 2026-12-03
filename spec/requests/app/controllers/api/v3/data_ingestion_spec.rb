@@ -21,6 +21,7 @@ RSpec.describe 'API v3 data ingestion', type: :request, api_v3_requests: true, a
 
   def process_ingestion(location)
     Setup::DataIngestion.reconcile
+    Cenit::Rabbit.lookup_messages
     deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 20
     loop do
       get_json location, headers: headers
@@ -90,6 +91,66 @@ RSpec.describe 'API v3 data ingestion', type: :request, api_v3_requests: true, a
     expect(outcomes.map(&:first)).to eq([202, 202])
     expect(outcomes.map(&:last).uniq.size).to eq(1)
     expect(Setup::DataIngestion.where(tenant_id: tenant.id).count).to eq(1)
+  end
+
+  it 'keeps one task, execution and delivery while a worker is backlogged' do
+    allow(Setup::DelayedMessage).to receive(:for_each_ready)
+    post_json path, params: { records: [{ name: 'Queued' }] }, headers: headers
+    expect_status_in(:accepted)
+    ingestion = Setup::DataIngestion.where(tenant_id: tenant.id).first
+
+    Setup::DataIngestion.reconcile
+    task_id = ingestion.reload.execution_id
+    expect(task_id).to be_present
+
+    # Revisit the receipt after its dispatch backoff has passed.
+    ingestion.set(dispatch_at: 10.minutes.ago)
+    Setup::DataIngestion.reconcile
+
+    expect(ingestion.reload).to have_attributes(status: 'pending', execution_id: task_id)
+    tenant.switch do
+      expect(Setup::DataIngestionTask.where('message.ingestion_id' => ingestion.id).pluck(:id)).to eq([task_id])
+      expect(Setup::Execution.where(task_id: task_id).count).to eq(1)
+      expect(TaskToken.where(task_id: task_id).count).to eq(1)
+      expect(Setup::DelayedMessage.where(id: task_id).count).to eq(1)
+    end
+  end
+
+  it 'recovers a dispatch interrupted after persisting its queue token' do
+    allow(Setup::DelayedMessage).to receive(:for_each_ready)
+    fail_once = true
+    allow(Setup::DelayedMessage).to receive(:create!).and_wrap_original do |original, attributes|
+      if fail_once
+        fail_once = false
+        raise IOError, 'simulated dispatch interruption'
+      end
+      original.call(attributes)
+    end
+
+    post_json path, params: { records: [{ name: 'Queued' }] }, headers: headers
+    expect_status_in(:accepted)
+    ingestion = Setup::DataIngestion.where(tenant_id: tenant.id).first
+    Setup::DataIngestion.reconcile
+    expect(ingestion.reload.execution_id).to be_nil
+
+    ingestion.set(dispatch_at: 10.minutes.ago)
+    Setup::DataIngestion.reconcile
+    task_id = ingestion.reload.execution_id
+    expect(task_id).to be_present
+    tenant.switch do
+      expect(Setup::DataIngestionTask.where('message.ingestion_id' => ingestion.id).count).to eq(1)
+      expect(Setup::Execution.where(task_id: task_id).count).to eq(1)
+      expect(Setup::DelayedMessage.where(id: task_id).count).to eq(1)
+    end
+  end
+
+  it 'rejects an oversized HTTP body before creating a receipt' do
+    post path, params: 'x' * (Setup::DataIngestion::MAX_BYTES + 1),
+               headers: headers.merge('Content-Type' => 'application/json')
+
+    expect_status_in(413)
+    expect(json_response).to include('error' => 'payload_too_large')
+    expect(Setup::DataIngestion.where(tenant_id: tenant.id)).to be_empty
   end
 
   it 'rejects missing keys, invalid payloads, forbidden scopes and oversized batches' do

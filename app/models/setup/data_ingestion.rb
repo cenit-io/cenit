@@ -6,7 +6,7 @@ module Setup
     include Mongoid::Document
     include Mongoid::Timestamps
 
-    MAX_BYTES = 5 * 1024 * 1024
+    MAX_BYTES = Cenit::IngestionBodyLimit::MAX_BYTES
     MAX_RECORDS = 500
     CONTENT_TYPES = %w[application/json application/xml].freeze
     RETENTION = 30.days
@@ -130,7 +130,17 @@ module Setup
           begin
             User.current = actor
             Cenit::OauthScope.current = Cenit::OauthScope.new(submitted_scope)
-            DataIngestionTask.process(ingestion_id: id, asynchronous: true)
+            # The receipt ID fixes the task identity even if dispatch is interrupted.
+            task_id = BSON::ObjectId.from_string(id[0, 24])
+            task = DataIngestionTask.find_or_create_by!(id: task_id) do |instance|
+              instance.message = { ingestion_id: id }
+            end
+            execution = DataIngestionTask.process(task: task, ingestion_id: id, durable_delivery: true)
+            if execution.is_a?(Setup::Execution)
+              self.class.collection.find(_id: id, tenant_id: tenant_id, status: 'pending').update_one(
+                '$set' => { execution_id: execution.id }, '$unset' => { dispatch_at: '' }
+              )
+            end
           ensure
             User.current = previous_user
             Cenit::OauthScope.current = previous_scope

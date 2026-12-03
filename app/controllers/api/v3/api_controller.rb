@@ -746,12 +746,8 @@ module Api::V3
       @request_id = request.uuid
       @request_data =
         if ingestion_request?
-          max_bytes = Setup::DataIngestion::MAX_BYTES
-          if request.content_length.to_i > max_bytes
-            head 413
-            return
-          end
-          request.body&.read(max_bytes + 1).to_s
+          request.get_header(Cenit::IngestionBodyLimit::BODY_KEY) ||
+            request.body_stream&.read(Setup::DataIngestion::MAX_BYTES + 1).to_s
         else
           request.body&.read.to_s
         end

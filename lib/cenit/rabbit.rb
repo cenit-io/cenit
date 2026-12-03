@@ -23,7 +23,9 @@ module Cenit
         auto_retry = message[:auto_retry].presence || Setup::Task.auto_retry_enum.first
         scheduler = message.delete(:scheduler)
         publish_at = message.delete(:publish_at)
-        async_message = (message.delete(:asynchronous) || scheduler || publish_at).present?
+        durable_delivery = message.delete(:durable_delivery)
+        asynchronous = message.delete(:asynchronous)
+        async_message = (durable_delivery || asynchronous || scheduler || publish_at).present?
         task_class, task, report = detask(message)
         if task_class || task
           if task
@@ -37,7 +39,14 @@ module Cenit
               return Setup::SystemNotification.create(message: "Task instance for #{task_class} could not be persisted: #{task.errors.full_messages.to_sentence}")
             end
           end
-          if TaskToken.where(task_id: task.id).exists?
+          if durable_delivery && task.current_execution && task.current_execution.status != :pending
+            return task.current_execution
+          end
+          if (queued_token = TaskToken.where(task_id: task.id).first)
+            if durable_delivery
+              persist_durable_delivery(queued_token)
+              return task.current_execution
+            end
             Setup::SystemNotification.create(message: "Task #{task} already onboard, skipping requeuing (task ID: #{task.id})!", type: :warning)
           else
             task_update = {}
@@ -54,13 +63,18 @@ module Cenit
                   TaskToken.where(token: token).delete_all
                 end
                 message[:task_id] = task.id.to_s
-                token = TaskToken.create(
+                token_attributes = {
                   data: message.to_json,
                   task: task,
                   user: Cenit::MultiTenancy.user_model.current,
                   execution_oauth_scope: Cenit::OauthScope.current&.to_s || 'read'
-                )
-                message = token.token
+                }
+                if durable_delivery
+                  token = TaskToken.create!(token_attributes.merge(id: task.id))
+                  persist_durable_delivery(token)
+                  return task_execution
+                end
+                message = TaskToken.create(token_attributes).token
                 delayed =
                   channel.nil? || channel.closed? ||
                     Cenit.delay_tasks ||
@@ -276,10 +290,12 @@ module Cenit
           false
         else
           @scheduler_job = Rufus::Scheduler.new.interval("#{Cenit.scheduler_lookup_interval}s") do
+            begin
+              Setup::DataIngestion.reconcile
+            rescue StandardError => error
+              Rails.logger.error("Ingestion reconciliation failed (#{error.class})")
+            end
             lookup_messages
-            Setup::DataIngestion.reconcile
-          rescue StandardError => error
-            Rails.logger.error("Cenit task scheduler: #{error.class}")
           end
           puts 'Lookup scheduler STARTED'
           true
@@ -344,6 +360,17 @@ module Cenit
       end
 
       private
+
+      def persist_durable_delivery(token)
+        # Persist delivery before publishing. Reconciliation reuses its ID and
+        # token if the producer stops before recording the queue receipt.
+        delivery = Setup::DelayedMessage.where(id: token.id).first
+        if delivery
+          delivery.send_to_adapter
+        else
+          Setup::DelayedMessage.create!(id: token.id, message: token.token, publish_at: Time.current)
+        end
+      end
 
       def detask(message)
         report = nil

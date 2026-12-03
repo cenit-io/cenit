@@ -198,6 +198,24 @@ Image labels:
 
 - GHCR images are published with OCI metadata labels (source/revision/created) via `docker/metadata-action`.
 
+### Ingestion request size at the reverse proxy
+
+The API limits JSON and XML ingestion to 5 MiB. Set the same cap on the ingestion
+route at the public reverse proxy so it can reject oversized bodies before
+forwarding them to Unicorn. For example, in an Nginx server with a
+`cenit_backend` upstream:
+
+```nginx
+location ~ ^/api/v3/[^/]+/[^/]+/[^/]+/digest/ingest(?:\.[^/]+)?/?$ {
+  client_max_body_size 5m;
+  proxy_pass http://cenit_backend;
+}
+```
+
+Keep the existing proxy headers and upstream settings for that location.
+Exercise both a request with a Content-Length above 5 MiB and a chunked request
+that grows past the limit. Both should return HTTP 413.
+
 ## Testing and quality checks
 
 ### Backend API integration checks
