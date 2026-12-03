@@ -2,7 +2,7 @@
   --auth-ink: #171717;
   --auth-muted: #525252;
   --auth-border: #d4d4d4;
-  --auth-accent: #404040;
+  --auth-accent: #1d4ed8;
 
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -66,7 +66,7 @@
 
       &:focus {
         border-color: var(--auth-accent);
-        outline: 2px solid #e5e5e5;
+        outline: 2px solid #dbeafe;
         outline-offset: 1px;
       }
     }
@@ -75,11 +75,11 @@
       min-height: 44px;
       padding: 10px 14px;
       border-radius: 8px;
-      background: var(--auth-ink);
+      background: #000;
       font: inherit;
       font-weight: 650;
 
-      &:hover { background: #303030; }
+      &:hover { background: #262626; }
     }
 
     .link.link-primary { color: var(--auth-accent); }

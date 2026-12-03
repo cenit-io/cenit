@@ -20,7 +20,7 @@
     background: #fff;
 
     :focus-visible {
-      outline: 2px solid #404040;
+      outline: 2px solid #1d4ed8;
       outline-offset: 3px;
     }
 
@@ -57,7 +57,7 @@
         padding: 14px;
         border-radius: 6px;
         border: 0;
-        background: #171717;
+        background: #000;
         color: white;
         font-weight: 600;
         font-size: small;
@@ -75,8 +75,8 @@
       &.btn-success {
         padding: 12px 16px;
         border-radius: 8px;
-        border: 1px solid #404040;
-        background: #404040;
+        border: 1px solid #000;
+        background: #000;
         color: white;
         font-weight: 600;
       }
@@ -100,7 +100,7 @@
       }
 
       &.link-primary {
-        color: #404040;
+        color: #1d4ed8;
         font-weight: 600;
 
         &.small {
