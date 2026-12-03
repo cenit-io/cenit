@@ -1,0 +1,12 @@
+{
+  "order": {
+    "orderId": "111-0000100-0000143",
+    "orderItems": [
+      {
+        "orderItemId": "55001000001001",
+        "product": { "sellerSku": "MUG-BLUE" },
+        "quantityOrdered": 3
+      }
+    ]
+  }
+}
