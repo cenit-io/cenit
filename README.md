@@ -13,6 +13,12 @@ Cenit lets you connect APIs, transform data, and automate workflows. It’s an o
 - Cloud: [web.cenit.io](https://web.cenit.io)
 - Product documentation: [docs.cenit.io](https://docs.cenit.io/)
 
+## Deploy on Railway
+
+[![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/lD1JGo?utm_medium=integration&utm_source=template&utm_campaign=generic)
+
+Use the Railway template to try Cenit in the cloud. Enter your initial administrator email, then find the generated password under `DEFAULT_USER_PASSWORD` in the API service variables. See the [Railway deployment guide](deploy/railway/README.md) for setup and verification.
+
 ## Quick start (local Docker Compose)
 
 You’ll need Git and Docker Desktop, or Docker Engine with the Compose v2 plugin. Compose uses published images for Cenit and its UI.
