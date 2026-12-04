@@ -1,0 +1,316 @@
+{
+  "apiVersion": "v1.2",
+  "arguments": {
+    "projectName": "Cenit",
+    "adminEmail": "admin@example.com",
+    "apiImage": "ghcr.io/cenit-io/cenit:develop",
+    "uiImage": "ghcr.io/cenit-io/ui:develop"
+  },
+  "spec": {
+    "kind": "Workflow",
+    "spec": {
+      "type": "sequential",
+      "steps": [
+        {
+          "kind": "Project",
+          "ref": "project",
+          "updateMode": "create",
+          "spec": {
+            "name": "${args.projectName}",
+            "region": "europe-west"
+          }
+        },
+        {
+          "kind": "Workflow",
+          "spec": {
+            "type": "sequential",
+            "context": {
+              "projectId": "${refs.project.id}"
+            },
+            "steps": [
+              {
+                "kind": "Addon",
+                "ref": "mongo",
+                "spec": {
+                  "name": "mongo",
+                  "type": "mongodb",
+                  "version": "7.0.48",
+                  "billing": {
+                    "deploymentPlan": "nf-compute-50",
+                    "storage": 4096,
+                    "replicas": 1
+                  },
+                  "tlsEnabled": true,
+                  "externalAccessEnabled": false,
+                  "customCredentials": {
+                    "dbName": "cenit"
+                  }
+                }
+              },
+              {
+                "kind": "Addon",
+                "ref": "redis",
+                "spec": {
+                  "name": "redis",
+                  "type": "redis",
+                  "version": "7.2.16",
+                  "billing": {
+                    "deploymentPlan": "nf-compute-50",
+                    "storage": 4096,
+                    "replicas": 1
+                  },
+                  "tlsEnabled": false,
+                  "externalAccessEnabled": false
+                }
+              },
+              {
+                "kind": "Addon",
+                "ref": "rabbitmq",
+                "spec": {
+                  "name": "rabbitmq",
+                  "type": "rabbitmq",
+                  "version": "3.13.7",
+                  "billing": {
+                    "deploymentPlan": "nf-compute-50",
+                    "storage": 4096,
+                    "replicas": 1
+                  },
+                  "tlsEnabled": false,
+                  "externalAccessEnabled": false
+                }
+              },
+              {
+                "kind": "DeploymentService",
+                "ref": "api",
+                "updateMode": "create",
+                "spec": {
+                  "name": "api",
+                  "billing": {
+                    "deploymentPlan": "nf-compute-100-2"
+                  },
+                  "deployment": {
+                    "instances": 0
+                  },
+                  "ports": [
+                    {
+                      "name": "web",
+                      "internalPort": 8080,
+                      "protocol": "HTTP",
+                      "public": true
+                    }
+                  ]
+                }
+              },
+              {
+                "kind": "DeploymentService",
+                "ref": "ui",
+                "updateMode": "create",
+                "spec": {
+                  "name": "cenit-ui",
+                  "billing": {
+                    "deploymentPlan": "nf-compute-50"
+                  },
+                  "deployment": {
+                    "instances": 0
+                  },
+                  "ports": [
+                    {
+                      "name": "web",
+                      "internalPort": 80,
+                      "protocol": "HTTP",
+                      "public": true
+                    }
+                  ]
+                }
+              },
+              {
+                "kind": "Workflow",
+                "spec": {
+                  "type": "parallel",
+                  "steps": [
+                    {
+                      "kind": "Condition",
+                      "spec": {
+                        "kind": "Addon",
+                        "spec": {
+                          "type": "running",
+                          "data": {
+                            "addonId": "${refs.mongo.id}"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "kind": "Condition",
+                      "spec": {
+                        "kind": "Addon",
+                        "spec": {
+                          "type": "running",
+                          "data": {
+                            "addonId": "${refs.redis.id}"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "kind": "Condition",
+                      "spec": {
+                        "kind": "Addon",
+                        "spec": {
+                          "type": "running",
+                          "data": {
+                            "addonId": "${refs.rabbitmq.id}"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "kind": "SecretGroup",
+                "spec": {
+                  "name": "cenit-api",
+                  "type": "secret",
+                  "secretType": "environment",
+                  "priority": 10,
+                  "restrictions": {
+                    "restricted": true,
+                    "nfObjects": [
+                      {
+                        "id": "${refs.api.id}",
+                        "type": "service"
+                      }
+                    ]
+                  },
+                  "addonDependencies": [
+                    {
+                      "addonId": "${refs.mongo.id}",
+                      "keys": [
+                        {
+                          "keyName": "MONGO_SRV",
+                          "aliases": [
+                            "MONGODB_URI"
+                          ]
+                        },
+                        {
+                          "keyName": "DATABASE",
+                          "aliases": [
+                            "MONGODB_AUTH_SOURCE"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "addonId": "${refs.redis.id}",
+                      "keys": [
+                        {
+                          "keyName": "REDIS_MASTER_URL",
+                          "aliases": [
+                            "REDIS_URL"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "addonId": "${refs.rabbitmq.id}",
+                      "keys": [
+                        {
+                          "keyName": "AMQP_CONNECTION_STRING",
+                          "aliases": [
+                            "RABBITMQ_BIGWIG_TX_URL"
+                          ]
+                        }
+                      ]
+                    }
+                  ],
+                  "secrets": {
+                    "variables": {
+                      "DEFAULT_USER_EMAIL": "${args.adminEmail}",
+                      "DEFAULT_USER_PASSWORD": "${fn.randomSecret(32, 'hex')}",
+                      "SECRET_KEY_BASE": "${fn.randomSecret(64, 'hex')}"
+                    }
+                  }
+                }
+              },
+              {
+                "kind": "DeploymentService",
+                "updateMode": "patch",
+                "spec": {
+                  "name": "api",
+                  "deployment": {
+                    "instances": 1,
+                    "external": {
+                      "imagePath": "${args.apiImage}"
+                    }
+                  },
+                  "runtimeEnvironment": {
+                    "PORT": "8080",
+                    "HOMEPAGE": "https://${refs.api.ports.0.dns}",
+                    "CENIT_UI": "https://${refs.ui.ports.0.dns}",
+                    "SCHEDULER_LOOKUP_INTERVAL": "8",
+                    "UNICORN_WORKERS": "2",
+                    "MAXIMUM_UNICORN_CONSUMERS": "2"
+                  }
+                }
+              },
+              {
+                "kind": "DeploymentService",
+                "updateMode": "patch",
+                "spec": {
+                  "name": "cenit-ui",
+                  "deployment": {
+                    "instances": 1,
+                    "external": {
+                      "imagePath": "${args.uiImage}"
+                    }
+                  },
+                  "runtimeEnvironment": {
+                    "PORT": "80",
+                    "REACT_APP_USE_ENVIRONMENT_CONFIG": "true",
+                    "REACT_APP_TIMEOUT_SPAN": "300000",
+                    "REACT_APP_APP_ID": "admin",
+                    "REACT_APP_CENIT_HOST": "https://${refs.api.ports.0.dns}",
+                    "REACT_APP_LOCALHOST": "https://${refs.ui.ports.0.dns}"
+                  }
+                }
+              },
+              {
+                "kind": "Workflow",
+                "spec": {
+                  "type": "parallel",
+                  "steps": [
+                    {
+                      "kind": "Condition",
+                      "spec": {
+                        "kind": "Service",
+                        "spec": {
+                          "type": "running",
+                          "data": {
+                            "serviceId": "${refs.api.id}"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "kind": "Condition",
+                      "spec": {
+                        "kind": "Service",
+                        "spec": {
+                          "type": "running",
+                          "data": {
+                            "serviceId": "${refs.ui.id}"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}
