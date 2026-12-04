@@ -1,6 +1,7 @@
 require File.expand_path('../boot', __FILE__)
 require 'logger'
 require 'rmagick'
+require_relative '../lib/cenit/ingestion_body_limit'
 
 # require 'rails/all'
 require "action_controller/railtie"
@@ -33,6 +34,7 @@ module Cenit
     # config.i18n.default_locale = :de
     #
     config.load_defaults '5.2'
+    config.middleware.insert_before 0, Cenit::IngestionBodyLimit
 
     config.to_prepare do
       # Load application's model / class decorators

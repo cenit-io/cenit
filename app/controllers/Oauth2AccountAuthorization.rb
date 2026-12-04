@@ -48,7 +48,7 @@ module Oauth2AccountAuthorization
         true
       else
         unless error_description
-          report = Setup::SystemReport.create(message: "Unable to locate tenant for authorization header #{auth_header}")
+          report = Setup::SystemReport.create(message: "Unable to locate tenant for OAuth authorization")
           error_description = "Ask for support by supplying this code: #{report.id}"
         end
         response.headers['WWW-Authenticate'] = %(Bearer realm="example",error="invalid_token",error_description=#{error_description})

@@ -15,7 +15,7 @@ module Setup
     NOT_RUNNING_STATUS = STATUS - RUNNING_STATUS
     FINISHED_STATUS = NOT_RUNNING_STATUS - [:pending]
 
-    build_in_data_type.excluding(:thread_token).and(
+    build_in_data_type.excluding(:thread_token, :api_retry_until).and(
       label: '{{description}}',
       properties: {
         status: {
@@ -36,6 +36,7 @@ module Setup
     field :state, type: Hash, default: {}
     field :auto_retry, type: StringifiedSymbol, default: -> { auto_retry_enum.first }
     field :resumes, type: Integer, default: 0
+    field :api_retry_until, type: Time
 
     belongs_to :current_execution, class_name: 'Setup::Execution', inverse_of: nil
     has_many :executions, class_name: 'Setup::Execution', inverse_of: :task, dependent: :destroy
@@ -262,6 +263,24 @@ module Setup
       !running?
     end
 
+    def retry_from_api
+      now = Time.current
+      reservation = now + 1.minute
+      query = self.class.collection.find(_id: id, status: { '$nin' => ALIVE_STATUS.map(&:to_s) },
+                                         '$or' => [{ api_retry_until: nil }, { api_retry_until: { '$lte' => now } }])
+      return unless query.find_one_and_update('$set' => { api_retry_until: reservation })
+
+      begin
+        reload
+        return if TaskToken.where(task_id: id).exists?
+
+        execution = self.retry(asynchronous: true)
+        execution if execution.is_a?(Setup::Execution)
+      ensure
+        self.class.collection.find(_id: id, api_retry_until: reservation).update_one('$unset' => { api_retry_until: '' })
+      end
+    end
+
     def can_schedule?
       can_retry?
     end
@@ -278,7 +297,7 @@ module Setup
         self.status = (status == :failed ? :retrying : :pending)
         task_desc = description.presence || "Task ##{id}"
         notify(type: :notice, message: "#{task_desc} #{options[:action] || 'executed'} at #{Time.now}")
-        Cenit::Rabbit.enqueue(message.merge(task: self))
+        Cenit::Rabbit.enqueue(message.merge(task: self, asynchronous: options[:asynchronous]))
       end
     end
 
