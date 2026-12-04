@@ -9,10 +9,10 @@ module Api::V3
 
     before_action :allow_origin_header
     before_action :authorize_account, except: [:new_user, :cors_check]
-    before_action :save_request_data
-    before_action :find_model, except: [:new_user, :cors_check]
+    before_action :save_request_data, except: [:ingestion_result]
+    before_action :find_model, except: [:new_user, :cors_check, :ingestion_result]
     before_action :find_item, only: [:update, :show, :destroy, :digest]
-    before_action :authorize_action, except: [:new_user, :cors_check]
+    before_action :authorize_action, except: [:new_user, :cors_check, :ingestion_result]
 
     rescue_from Exception, with: :exception_handler
 
@@ -254,6 +254,73 @@ module Api::V3
       end
     end
 
+    def ingestion_result
+      return unless (grant = ingestion_grant)
+
+      ingestion = Setup::DataIngestion.where(id: params[:id], tenant_id: Account.current.id,
+                                             application_id: grant.application_id.id, grant_id: grant.id).first
+      return head :not_found unless ingestion && (data_type = Setup::DataType.where(id: ingestion.data_type_id).first)
+
+      return unless ingestion_allowed?(data_type, :read)
+
+      render json: ingestion.result
+    end
+
+    def ingest(data_type)
+      return unless (grant = ingestion_grant)
+      return unless ingestion_allowed?(data_type, :create)
+
+      media_type = request.media_type
+      return render(json: { error: 'unsupported_media_type' }, status: :unsupported_media_type) unless
+        Setup::DataIngestion::CONTENT_TYPES.include?(media_type)
+      if @request_data.bytesize > Setup::DataIngestion::MAX_BYTES
+        return render json: { error: 'payload_too_large' }, status: 413
+      end
+
+      key = request.headers['Idempotency-Key'].to_s
+      unless key.match?(/\A[!-~]{1,128}\z/)
+        return render json: { error: 'invalid_idempotency_key' }, status: :bad_request
+      end
+
+      ingestion = Setup::DataIngestion.accept(tenant: Account.current, actor: User.current, token: @access_token,
+                                              grant: grant, data_type: data_type, key: key,
+                                              media_type: media_type, body: @request_data)
+      response.headers['Location'] = "/api/v3/setup/data_ingestion/#{ingestion.id}/digest/result"
+      render json: ingestion.result.except(:results), status: :accepted
+    rescue Setup::DataIngestion::InvalidPayload => error
+      render json: { error: 'invalid_payload', error_description: error.message }, status: :bad_request
+    rescue Setup::DataIngestion::Conflict => error
+      render json: { error: 'idempotency_conflict', error_description: error.message }, status: :conflict
+    end
+
+    def ingestion_grant
+      if Setup::DataIngestion.tenant_member?(User.current, Account.current) && @access_token&.tenant_id == Account.current.id
+        grant = Cenit::OauthAccessGrant.where(application_id_id: @access_token.application_id.id).first
+      end
+      return grant if grant
+
+      head(@access_token ? :forbidden : :unauthorized)
+      nil
+    end
+
+    def ingestion_allowed?(data_type, action)
+      unless data_type.is_a?(Setup::JsonDataType)
+        head :unsupported_media_type
+        return false
+      end
+
+      ability_action = action == :create ? :digest : :read
+      model = data_type.records_model
+      if @ability.can?(ability_action, data_type) && @ability.can?(action, model) &&
+         (action == :read || !User.current.read_only_in?(Account.current)) &&
+         @oauth_scope.can?(ability_action, Setup::DataType) && @oauth_scope.can?(action, model)
+        return true
+      end
+
+      render json: { error: 'insufficient_scope' }, status: :forbidden
+      false
+    end
+
     def digest
       request.body&.rewind
       options =
@@ -289,7 +356,7 @@ module Api::V3
       end
     end
 
-    attr_reader :model
+    attr_reader :model, :access_token
 
     def setup_request(options = {})
       if (@klass = options[:klass])
@@ -579,6 +646,16 @@ module Api::V3
 
     protected
 
+    def process_action(*args)
+      # Ingestion parses a bounded raw body and keeps it out of Rails parameter logs.
+      request.request_parameters = {} if ingestion_request?
+      super
+    end
+
+    def ingestion_request?
+      request.post? && request.path_parameters[:_digest_path].to_s.split('/').reject(&:blank?) == ['ingest']
+    end
+
     def read_only_action?(action)
       return true if action == :read
 
@@ -667,7 +744,13 @@ module Api::V3
     def save_request_data
       @data_types ||= {}
       @request_id = request.uuid
-      @request_data = request.body&.read.to_s
+      @request_data =
+        if ingestion_request?
+          request.get_header(Cenit::IngestionBodyLimit::BODY_KEY) ||
+            request.body_stream&.read(Setup::DataIngestion::MAX_BYTES + 1).to_s
+        else
+          request.body&.read.to_s
+        end
       setup_request
     end
 
@@ -846,86 +929,69 @@ module Cenit
 
   OauthAccessGrant.class_eval do
 
-    def get_digest_tokens(_request, _options = {})
-      {
-        json: tokens.map do |token|
-          {
-            id: token.id.to_s,
-            token: token.token,
-            expires_at: token.expires_at,
-            note: token.data && token.data[:note]
-          }
-        end
-      }
-    rescue
-      {
-        json: { '$': [$!.message] },
-        status: :unprocessable_entity
+    def handle_get_digest_tokens(controller)
+      return unless controller.authorize_action(action: :read, item: self, klass: self.class)
+
+      controller.render json: tokens.map { |token|
+        { id: token.id.to_s, expires_at: token.expires_at, note: token.data&.fetch('note', nil),
+          current: token.id == controller.access_token&.id }
       }
     end
 
-    def post_digest_token(request, _options = {})
-      error_field = '$'
-      body = request.body.read
-      payload =
-        if body.blank?
-          {}
-        else
-          JSON.parse(body)
-        end.with_indifferent_access
-      token_span = payload[:token_span]
-      note = payload[:note]
-      error_field = 'token_span'
-      fail 'Expected to be a number' unless token_span && token_span.is_a?(Numeric)
-      fail 'Expected to be in the future' unless token_span >= 0
-      error_field = 'note'
-      fail 'Expected to be a string' unless note && note.is_a?(String)
-      fail 'Is too long' if note.length > 255
-      {
-        json: Cenit::OauthAccessToken.for(
-          application_id,
-          scope,
-          ::User.current,
-          token_span: token_span,
-          note: note
-        )
-      }
-    rescue
-      {
-        json: { error_field => [$!.message] },
-        status: :unprocessable_entity
-      }
-    end
+    def handle_post_digest_token(controller)
+      return unless controller.authorize_action(action: :update, item: self, klass: self.class)
 
-    def delete_digest_token(request, _options = {})
-      token = OauthAccessToken.where(id: request.params[:id], token: request.params[:token]).first
-      if token
-        if token.destroy
-          {
-            body: nil
-          }
-        else
-          {
-            json: OauthAccessToken.pretty_errors(token),
-            status: :unprocessable_entity
-          }
-        end
-      else
-        {
-          body: nil, status: :not_found
-        }
+      body = controller.request.raw_post
+      data = body.blank? ? {} : JSON.parse(body)
+      raise ArgumentError unless data.is_a?(Hash)
+
+      lifetime = data.fetch('token_span', 30.days.to_i)
+      note = data.fetch('note', '')
+      unless lifetime.is_a?(Integer) && lifetime.between?(1, 365.days.to_i) && note.is_a?(String) && note.length <= 255
+        return controller.render json: { error: 'invalid_token_options' }, status: :unprocessable_entity
       end
-    rescue
-      {
-        json: { '$': [$!.message] },
-        status: :unprocessable_entity
-      }
+
+      if data.key?('rotates_id')
+        old_token = tokens.where(id: data['rotates_id'].to_s).first
+        return controller.head :not_found unless old_token
+        return controller.head :conflict if old_token.id == controller.access_token&.id
+      end
+
+      token = OauthAccessToken.create!(tenant: Account.current, application_id: application_id,
+                                       user: ::User.current, token_span: lifetime, data: { 'note' => note })
+      if old_token && tokens.where(id: old_token.id).delete_all != 1
+        token.destroy
+        return controller.head :conflict
+      end
+      controller.response.headers['Cache-Control'] = 'no-store'
+      controller.render json: { id: token.id.to_s, access_token: token.token, token_type: 'Bearer',
+                                expires_at: token.expires_at, expires_in: lifetime }, status: :created
+    rescue JSON::ParserError, ArgumentError
+      controller.render json: { error: 'invalid_token_options' }, status: :bad_request
+    end
+
+    def handle_delete_digest_token(controller)
+      return unless controller.authorize_action(action: :update, item: self, klass: self.class)
+
+      token = tokens.where(id: controller.request.query_parameters['id'].to_s).first
+      return controller.head :not_found unless token
+      return controller.head :conflict if token.id == controller.access_token&.id
+
+      if token.destroy
+        controller.head :no_content
+      else
+        controller.render json: OauthAccessToken.pretty_errors(token), status: :unprocessable_entity
+      end
     end
   end
 end
 
 module Setup
   DataType.class_eval do
+
+    def handle_post_digest_ingest(controller)
+      controller.ingest(self)
+    end
 
     def handle_get_digest(controller)
       if (id = controller.request.headers['X-Record-Id'])
@@ -1133,43 +1199,50 @@ module Setup
 
   FileDataType.class_eval do
 
-    def post_digest_upload(request, options = {})
-      readable =
-        if request.content_type.downcase == 'multipart/form-data'
-          request.params[:data] || request.params[:file] || fail('Missing data (or file) part')
-        else
-          request.body
-        end
-      readable.rewind
-      file = create_from(readable, options)
-      if file.errors.present?
-        {
-          json: records_model.pretty_errors(file),
-          status: :unprocessable_entity
-        }
+    def handle_post_digest_upload(controller)
+      request = controller.request
+      options = Cenit::Utility.json_value_of(request.headers['X-Digest-Options'])
+      options = options.is_a?(Hash) ? options.slice('id', 'filename', 'contentType', 'add_new') : {}
+      file = where(id: options['id']).first if options['id'] && !options['add_new']
+      if file
+        return unless controller.authorize_action(action: :update, item: file, klass: records_model)
       else
-        {
-          json: Api::V3::ApiController::Template.with(file) do |template|
-            template.to_hash(only: %w(id filename contentType length md5 public_url))
-          end
-        }
+        return unless controller.authorize_action(action: :create, klass: records_model)
+        options['add_new'] = true
       end
-    rescue Exception => ex
-      {
-        json: { error: ex.message },
-        status: :bad_request
-      }
+
+      if request.media_type == 'multipart/form-data'
+        readable = request.params[:data] || request.params[:file]
+        unless readable.is_a?(ActionDispatch::Http::UploadedFile)
+          return controller.render json: { error: 'missing_file' }, status: :bad_request
+        end
+        options['filename'] ||= readable.original_filename
+        options['contentType'] ||= readable.content_type
+      else
+        readable = request.body
+        options['contentType'] ||= request.media_type
+      end
+      readable.rewind
+      file = create_from(readable, options.with_indifferent_access)
+      if file.errors.present?
+        controller.render json: records_model.pretty_errors(file), status: :unprocessable_entity
+      else
+        controller.render json: { id: file.id.to_s, filename: file.filename, contentType: file.contentType,
+                                  length: file.length, md5: file.md5, public_url: file.try(:public_url) }, status: :ok
+      end
+    rescue ArgumentError, TypeError
+      controller.render json: { error: 'invalid_file' }, status: :bad_request
     end
 
     def handle_get_digest_download(controller)
-      file = where(controller.query_selector).first
-      if file
-        controller.send_data(file.data, filename: file.filename, type: file.contentType)
-      else
-        controller.render body: nil, status: :not_found
+      id = controller.query_selector[:id]
+      unless id.is_a?(String) && id.present?
+        return controller.render json: { error: 'file_id_required' }, status: :bad_request
       end
-    rescue
-      controller.render json: { error: $!.message }, status: :bad_request
+      return controller.head :not_found unless (file = where(id: id).first)
+      return unless controller.authorize_action(action: :read, item: file, klass: records_model)
+
+      controller.send_data(file.data, filename: file.filename, type: file.contentType, disposition: 'attachment')
     end
   end
 
@@ -1472,22 +1545,12 @@ module Setup
 
   Task.class_eval do
 
-    def get_digest_retry(_request, _options = {})
-      if (execution = self.retry)
-        if execution.is_a?(Setup::SystemNotification)
-          fail execution.message
-        end
-        {
-          json: execution.to_hash(include_id: true, include_blanks: false)
-        }
+    def post_digest_retry(_request, _options = {})
+      if (execution = retry_from_api)
+        { json: execution.digest_receipt, status: :accepted }
       else
-        fail "Can't retry at this moment"
+        { json: { error: 'task_not_retryable' }, status: :conflict }
       end
-    rescue
-      {
-        json: { '$': [$!.message] },
-        status: :unprocessable_entity
-      }
     end
 
     def post_digest_schedule(request, _options = {})
