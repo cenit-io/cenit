@@ -148,6 +148,12 @@ algorithm and each saved dependency in the active tenant, then passes JSON
 arguments to the sandbox. Standalone calls can return any JSON value.
 JSON Data Type lookup is available through isolated converters.
 
+Ruby application actions reached at `/app/…` send the saved algorithm and
+JSON arguments through the RabbitMQ task queue. The HTTP process waits up
+to 15 seconds and returns JSON from the worker. Give Docker and the
+sandbox image configuration to the worker process. A worker timeout
+returns HTTP 504 and a failed execution returns HTTP 422.
+
 With the image and runtime configured, exercise the container contract with
 `bundle exec rspec spec/lib/cenit/isolated_ruby_runner_spec.rb`.
 
